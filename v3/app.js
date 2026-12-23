@@ -3,6 +3,8 @@
   const root = document.documentElement;
   let lang = "th";
   let step = 0;
+  const description = document.querySelector("meta[name=description]");
+  description.dataset.contentTh = description.content;
   const say = (th, en) => (lang === "th" ? th : en);
 
   // Image slots: swap the note for the picture once the file exists.
@@ -40,7 +42,8 @@
     $("lang").lang = say("en", "th");
     $("lang").ariaLabel = say("Switch to English", "เปลี่ยนเป็นภาษาไทย");
     document.querySelector("nav").ariaLabel = say("เมนูหลัก", "Main menu");
-    document.title = say("Emo-Dtox โค้ชส่วนตัวเพื่อใจที่เบาลง", "Emo-Dtox private coaching for a lighter heart");
+    document.title = say("คลายปมในใจ ปล่อยวางอดีต กับโค้ชส่วนตัว 1:1 | Emo-Dtox", "Private Emotional Detox Coaching, Thailand | Emo-Dtox");
+    description.content = description.dataset[lang === "en" ? "contentEn" : "contentTh"];
     const price = CONFIG.price.toLocaleString("en-US") + say(" บาท", " THB");
     for (const el of document.querySelectorAll(".price")) el.textContent = price;
     $("payee").textContent = CONFIG.payee || say("ชื่อบัญชี: รอระบุ", "Account name: to be set");

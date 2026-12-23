@@ -72,7 +72,7 @@ nav a:hover{text-decoration:underline;text-decoration-color:var(--gold);text-und
 .inner .wrap{position:relative;padding-top:4.75rem}
 h1{color:#f6e3c3;font-size:clamp(2.7rem,5.4vw,4.9rem);line-height:1.4;outline:0}
 :lang(en) h1{line-height:1.14}
-.inner p{margin-top:1.25rem;font-size:1.1875rem}
+.inner p{max-width:27rem;margin-top:1.25rem;font-size:1.1875rem}
 .inner .meta{margin:.35rem 0 2.25rem;color:#f0cf8e}
 .meta strong{margin-left:.9rem}
 .veil,.outer{position:absolute;inset:0;width:100%;height:100%}
@@ -125,6 +125,8 @@ html:not(.js) :is(.outer,.veil){display:none}
 .about{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,24rem) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:center}
 .about .slot{aspect-ratio:.72;border-radius:12rem 12rem 0 0}
 .about .slot img{object-position:44% 50%}
+.about h2{font-size:clamp(1.75rem,2.7vw,2.4rem)}
+.about h2 :is(em,span){white-space:nowrap}
 .about h2 em{display:block}
 .lead{margin-top:1rem;font-size:1.125rem}
 dl{margin:0}
