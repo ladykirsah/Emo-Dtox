@@ -2,7 +2,7 @@
 
 Landing page for a one-to-one emotional detox coaching session. Thai first, with an English switch. "Emo-Dtox" is a working name.
 
-There are two designs to compare: version 1 (lavender, in the root) and version 2 (plum, cream and gold, in `v2/`). Each folder works on its own.
+There are three designs to compare: version 1 (lavender, in the root), version 2 (plum, cream and gold, in `v2/`) and version 3 (both joined, in `v3/`). Each folder works on its own.
 
 Plain HTML, CSS and JavaScript with no build step. Open `index.html` in a browser, or serve the folder from any static host.
 
@@ -21,3 +21,7 @@ Plain HTML, CSS and JavaScript with no build step. Open `index.html` in a browse
 - In version 2, confirm the coach's certificates and replace the three sample reviews.
 
 Fonts: Prompt and Jost, both under the SIL Open Font License (`fonts/`).
+
+## Version 3
+
+`v3/` joins the first two: a tangled thread on a pale lavender page is pulled straight, and the page parts along it to reveal the plum and gold one. Settings are in `v3/config.js`, and the thread is in `v3/thread.js`.
