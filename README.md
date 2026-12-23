@@ -4,7 +4,7 @@ Landing page for a one-to-one emotional detox coaching session. Thai first, with
 
 Plain HTML, CSS and JavaScript with no build step. Open `index.html` in a browser, or serve the folder from any static host.
 
-- `config.js`: coach name, price, account name, open days and times
+- `config.js`: coach name, price, account name, contact details, open days and times
 - `index.html`: all copy. Thai is the element text, English is in `data-en` beside it
 - `images/README.md`: the pictures the page needs, with prompts and sizes
 

@@ -12,6 +12,7 @@ Add this line to the end of every GPT prompt so the set looks like one shoot:
 | `signs.jpg` | 1024 × 1536, portrait | Tension held inside | Close view of two hands gripping the folds of a soft lilac shirt. No face visible. The hands sit in the centre of the frame. |
 | `detox.jpg` | 1024 × 1536, portrait | Letting go | A sheer curtain lifting in a light breeze beside an open window at early morning, with an empty chair next to it. |
 | `calm.jpg` | 1536 × 1024, landscape | Space to breathe | A person seen from behind, small in the frame, standing on a quiet beach and facing a still sea at dawn. The person stands left of centre. |
+| `room.jpg` | 1536 × 1024, landscape | Welcome | A small quiet room with two soft chairs facing each other at an angle, a low table with a glass of water, and window light. No people. |
 | `coach.jpg` | 1024 × 1536, portrait | Trust | Use a real photo of the coach, not a generated one. Facing the camera, window light, plain background. |
 | `qr.png` | Square | | The QR image from the coach's bank app. |
 

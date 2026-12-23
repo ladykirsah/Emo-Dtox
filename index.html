@@ -109,26 +109,38 @@
   <section class="start wrap" id="start">
     <div class="split">
       <div>
-        <h2><span data-en="Save time">จองเวลา</span> <span data-en="for yourself">ให้ใจตัวเอง</span></h2>
-        <p class="cost" id="cost"></p>
-        <p data-en="One private session. Register, pay by QR code, then choose the time that suits you.">เซสชันส่วนตัว 1 ครั้ง ลงทะเบียน ชำระเงินผ่าน QR แล้วเลือกเวลาที่สะดวก</p>
+        <figure class="slot wide" data-img="images/room.jpg" data-alt-th="มุมนั่งคุยอบอุ่น มีเก้าอี้สองตัว" data-alt-en="A warm corner with two chairs for talking">
+          <figcaption><b>images/room.jpg</b><span data-en="A warm corner with two chairs for talking (3:2)">มุมนั่งคุยอบอุ่น มีเก้าอี้สองตัว (3:2)</span></figcaption>
+        </figure>
+        <ul class="contact">
+          <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 5 4 11c-2 12 21 35 33 33l6-6-9-9-5 4c-5-2-10-7-12-12l4-5zM28 5a16 16 0 0 1 15 15M27 12a10 10 0 0 1 9 9"/></svg><div><h3 data-en="Phone">โทรศัพท์</h3><span id="c-phone"></span></div></li>
+          <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M3 9h42v30H3zM3 9l21 18L45 9M3 39l15-17M45 39 30 22"/></svg><div><h3 data-en="Email">อีเมล</h3><span id="c-email"></span></div></li>
+          <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 34S12 22 12 14a12 12 0 0 1 24 0c0 8-12 20-12 20zM12 27H9L3 40h42l-6-13h-3M3 45h42"/><circle cx="24" cy="14" r="4.5"/></svg><div><h3 data-en="Address">สถานที่</h3><span id="c-address"></span></div></li>
+          <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 25v-6a14 14 0 0 1 28 0v17c0 4-3 6-7 6h-3M10 23H7c-2 0-4 2-4 5s2 5 4 5h3zM38 23h3c2 0 4 2 4 5s-2 5-4 5h-3zM21 40h7v4h-7z"/></svg><div><h3 data-en="Support">ช่วยเหลือ</h3><span id="c-line"></span></div></li>
+        </ul>
       </div>
       <div class="panel" id="panel">
+        <p class="talk" data-en="Let’s talk">มาคุยกัน</p>
+        <h2><span data-en="Save time">จองเวลา</span> <span data-en="for yourself">ให้ใจตัวเอง</span></h2>
+        <p class="cost"><span data-en="One private session">เซสชันส่วนตัว 1 ครั้ง</span> <span id="cost"></span></p>
         <ol class="steps" id="steps">
           <li aria-current="step" data-en="1. Register">1. ลงทะเบียน</li>
           <li data-en="2. Pay">2. ชำระเงิน</li>
           <li data-en="3. Book">3. จองเวลา</li>
         </ol>
 
-        <form id="f1" novalidate>
-          <h3 tabindex="-1" data-en="Your details">ข้อมูลของคุณ</h3>
-          <div class="field"><label for="name" data-en="Name">ชื่อ</label><input id="name" autocomplete="name" required aria-describedby="name-e"><div class="err" id="name-e"></div></div>
-          <div class="field"><label for="phone" data-en="Mobile number">เบอร์มือถือ</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="phone-e"><div class="err" id="phone-e"></div></div>
-          <div class="field"><label for="email" data-en="Email">อีเมล</label><input id="email" type="email" autocomplete="email" required aria-describedby="email-e"><div class="err" id="email-e"></div></div>
-          <div class="field"><label for="line"><span data-en="LINE ID">LINE ID</span> <small data-en="(optional)">(ไม่บังคับ)</small></label><input id="line" autocomplete="off"></div>
+        <form id="f1" novalidate aria-labelledby="f1-h">
+          <h3 class="skip" id="f1-h" tabindex="-1" data-en="Your details">ข้อมูลของคุณ</h3>
+          <div class="fields">
+            <div class="field"><input id="first" placeholder=" " autocomplete="given-name" required aria-describedby="first-e"><label for="first" data-en="First name">ชื่อ</label><div class="err" id="first-e"></div></div>
+            <div class="field"><input id="last" placeholder=" " autocomplete="family-name" required aria-describedby="last-e"><label for="last" data-en="Last name">นามสกุล</label><div class="err" id="last-e"></div></div>
+            <div class="field"><input id="phone" placeholder=" " type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="phone-e"><label for="phone" data-en="Phone number">เบอร์โทรศัพท์</label><div class="err" id="phone-e"></div></div>
+            <div class="field"><input id="email" placeholder=" " type="email" autocomplete="email" required aria-describedby="email-e"><label for="email" data-en="Email">อีเมล</label><div class="err" id="email-e"></div></div>
+            <div class="field full"><textarea id="message" rows="4" placeholder=" "></textarea><label for="message" data-en="Message (optional)">ข้อความ (ไม่บังคับ)</label></div>
+          </div>
           <div class="check"><input id="consent" type="checkbox" required aria-describedby="consent-e"><label for="consent" data-en="I agree that my details may be used to contact me and arrange this session.">ยินยอมให้ใช้ข้อมูลนี้เพื่อติดต่อและนัดหมายเซสชันเท่านั้น</label></div>
           <div class="err" id="consent-e"></div>
-          <div class="go"><button class="btn" data-en="Continue to payment">ไปที่การชำระเงิน</button></div>
+          <div class="go"><button class="send" data-en="Continue to payment">ไปที่การชำระเงิน</button></div>
         </form>
 
         <form id="f2" novalidate hidden>
@@ -141,7 +153,7 @@
           </div>
           <div class="slip"><label for="slip"><span data-en="Payment slip">สลิปโอนเงิน</span></label><input id="slip" type="file" accept="image/*"></div>
           <p class="draft" data-en="Preview: there is no real QR code yet, so please do not transfer money. The slip is not sent anywhere.">หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน และสลิปจะไม่ถูกส่งไปที่ใด</p>
-          <div class="go"><button class="btn" data-en="I have paid">ชำระเงินแล้ว</button><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button></div>
+          <div class="go"><button class="send" data-en="I have paid">ชำระเงินแล้ว</button><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button></div>
         </form>
 
         <form id="f3" novalidate hidden>
@@ -149,7 +161,7 @@
           <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
           <fieldset><legend data-en="Time (Bangkok)">เวลา</legend><div class="picks" id="times"></div></fieldset>
           <div class="err" id="pick-e" role="alert"></div>
-          <div class="go"><button class="btn" data-en="Book this time">จองเวลานี้</button><button class="quiet" type="button" data-back="1" data-en="Back to payment">กลับไปที่การชำระเงิน</button></div>
+          <div class="go"><button class="send" data-en="Book this time">จองเวลานี้</button><button class="quiet" type="button" data-back="1" data-en="Back to payment">กลับไปที่การชำระเงิน</button></div>
         </form>
 
         <div id="f4" hidden>

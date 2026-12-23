@@ -26,6 +26,13 @@
   const texts = [...document.querySelectorAll("[data-en]")];
   for (const el of texts) el.dataset.th = el.textContent;
 
+  const contacts = [
+    ["phone", "รอระบุเบอร์โทร", "Number to be set"],
+    ["email", "รอระบุอีเมล", "Email to be set"],
+    ["address", "รอระบุสถานที่", "Address to be set"],
+    ["line", "รอระบุ LINE ID", "LINE ID to be set"],
+  ];
+
   function render() {
     root.lang = lang;
     for (const el of texts) el.textContent = el.dataset[lang];
@@ -38,6 +45,7 @@
     const price = CONFIG.price ? "฿" + CONFIG.price.toLocaleString("en-US") : say("฿ รอระบุราคา", "฿ price to be set");
     $("cost").textContent = $("amount").textContent = price;
     $("payee").textContent = CONFIG.payee || say("ชื่อบัญชี: รอระบุ", "Account name: to be set");
+    for (const [key, th, en] of contacts) $("c-" + key).textContent = CONFIG.contact[key] || say(th, en);
     $("coachName").textContent = CONFIG.coach ? CONFIG.coach[lang] : say("ชื่อโค้ช: รอระบุ", "Coach name: to be set");
     labelImages();
     drawPicks();
@@ -79,7 +87,8 @@
   for (const b of document.querySelectorAll("[data-back]")) b.onclick = () => go(+b.dataset.back);
 
   const rules = {
-    name: [(el) => el.value.trim(), "กรอกชื่อของคุณ", "Enter your name"],
+    first: [(el) => el.value.trim(), "กรอกชื่อของคุณ", "Enter your first name"],
+    last: [(el) => el.value.trim(), "กรอกนามสกุลของคุณ", "Enter your last name"],
     phone: [(el) => /^(\+66|0)\d{8,9}$/.test(el.value.replace(/[\s-]/g, "")), "กรอกเบอร์ให้ครบ เช่น 081 234 5678", "Enter a full Thai number, such as 081 234 5678"],
     email: [(el) => el.value && el.checkValidity(), "กรอกอีเมลให้ถูกต้อง เช่น name@example.com", "Enter a valid email, such as name@example.com"],
     consent: [(el) => el.checked, "กดยินยอมก่อน เพื่อให้เราติดต่อคุณได้", "Tick the box so we can contact you"],
