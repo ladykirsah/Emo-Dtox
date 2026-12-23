@@ -13,7 +13,7 @@
   --gap:clamp(5rem,11vw,9.5rem);
 }
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:5.5rem}
+html{scroll-padding-top:5.5rem}
 body{margin:0;background:#fff;color:var(--body);font:300 1.0625rem/1.8 Prompt,sans-serif;overflow-x:clip}
 img{display:block;width:100%;height:100%;object-fit:cover}
 h1,h2,h3{margin:0;color:var(--purple);font-family:Jost,Prompt,sans-serif;font-weight:300;text-wrap:balance}
@@ -44,6 +44,7 @@ a{color:inherit}
 .wide{aspect-ratio:3/2}
 
 /* header */
+.progress{position:absolute;inset:auto 0 -2px;height:2px;background:var(--pink);transform-origin:0 50%;transform:scaleX(0)}
 header{position:sticky;top:0;z-index:5;background:var(--lavender)}
 header .wrap{display:flex;align-items:center;gap:2rem;min-height:4.75rem}
 .logo{display:flex;align-items:center;gap:.6rem;margin-right:auto;color:var(--purple);font:300 1.6rem/1 Jost,sans-serif;text-decoration:none}
@@ -65,19 +66,26 @@ h1{font-size:clamp(3.4rem,8.4vw,7.4rem);line-height:1.28}
 .pull{display:flex;align-items:center;margin-top:2rem}
 .pull .thread{flex:1;height:7.5rem;color:var(--purple);margin-left:-.5rem}
 .pull .btn{flex:none}
-.pull path{stroke-dasharray:1;animation:unravel 3.2s cubic-bezier(.5,0,.2,1) both}
-@keyframes unravel{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 
 /* signs */
 section{margin-block:var(--gap)}
 .signs h2{text-align:center}
 .around{display:grid;grid-template-columns:1fr minmax(0,21rem) 1fr;grid-template-rows:1fr 1fr;column-gap:clamp(1.5rem,4vw,3.5rem);margin-top:clamp(2.5rem,5vw,4rem)}
 .around .slot{grid-area:1/2/3/3}
-.around p{align-self:center;padding:1.5rem 1.75rem;background:var(--mist);color:var(--purple-deep);font-size:1.125rem;line-height:1.65}
-.around p:nth-of-type(odd){grid-column:1}
-.around p:nth-of-type(even){grid-column:3}
-.around p:nth-of-type(1),.around p:nth-of-type(2){grid-row:1}
-.around p:nth-of-type(3),.around p:nth-of-type(4){grid-row:2}
+.sign{position:relative;align-self:center;overflow:hidden;padding:1.5rem 1.75rem;border:0;background:var(--mist);color:var(--purple-deep);font:300 1.125rem/1.65 Prompt,sans-serif;text-align:left;cursor:pointer;isolation:isolate}
+.sign::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--purple);transform:scaleX(0);transform-origin:0 50%}
+.sign:hover{background:var(--blush)}
+.sign[aria-pressed=true]{color:#fff}
+.sign[aria-pressed=true]::before{transform:none}
+.around .sign:nth-of-type(odd){grid-column:1}
+.around .sign:nth-of-type(even){grid-column:3}
+.around .sign:nth-of-type(1),.around .sign:nth-of-type(2){grid-row:1}
+.around .sign:nth-of-type(3),.around .sign:nth-of-type(4){grid-row:2}
+
+.hint{margin:1rem auto 0;text-align:center}
+.loosen{display:grid;justify-items:center;margin-top:2.5rem;text-align:center}
+.loosen .thread{width:min(46rem,100%);height:7.5rem;color:var(--pink)}
+.loosen p{margin-top:.75rem;color:var(--purple);font-size:1.35rem;min-height:1.8em}
 
 /* about the detox */
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(2rem,6vw,5.5rem);align-items:center}
@@ -115,7 +123,8 @@ section{margin-block:var(--gap)}
 .contact span{display:block;margin-top:.35rem;font-size:1rem;line-height:1.55;overflow-wrap:anywhere}
 .talk{display:inline-flex;align-items:center;gap:1.75rem;color:var(--purple);font-size:1.25rem;font-weight:400;line-height:1.5}
 .talk::before,.talk::after{content:"";width:.6rem;height:.6rem;border-radius:50%;background:currentColor}
-.cost{margin:.75rem 0 2rem}
+.cost{margin:.75rem 0 1rem}
+#stepThread{display:block;width:100%;height:5rem;margin-bottom:1rem;color:var(--pink)}
 #cost{color:var(--purple);font-weight:400;margin-left:.5rem}
 .steps{display:flex;list-style:none;margin:0 0 2.25rem;padding:0;border-top:1px solid var(--rule)}
 .steps li{flex:1;padding-top:.85rem;border-top:3px solid transparent;margin-top:-2px;color:#77697d;line-height:1.5}
@@ -156,7 +165,12 @@ fieldset{border:0;margin:0 0 1.75rem;padding:0}
 .picks label:has(:checked){background:var(--purple);border-color:var(--purple);color:#fff}
 .picks label:has(:focus-visible){outline:2px solid var(--purple);outline-offset:3px}
 .draft{margin-top:1.5rem;padding:.75rem 1rem;background:var(--blush);color:var(--purple-deep);font-size:.9375rem;line-height:1.65}
-.done-line{width:100%;height:6rem;color:var(--purple);margin-bottom:1rem}
+
+.field:not(.full)::after{content:"";position:absolute;right:1.1rem;top:1.15rem;width:.55rem;height:1.05rem;border:solid var(--pink);border-width:0 2px 2px 0;transform:rotate(42deg) scale(0);pointer-events:none}
+.field.ok::after{transform:rotate(42deg)}
+.field.ok input{padding-right:2.75rem;border-color:var(--purple)}
+.burst{position:fixed;z-index:9;pointer-events:none}
+.burst i{position:absolute;height:4px;border-radius:2px}
 
 footer{background:var(--purple);color:#fff;padding-block:3rem}
 footer .wrap{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.5rem 4rem;align-items:start}
@@ -172,7 +186,7 @@ footer p+p{margin-top:.75rem}
   .hero .slot{height:auto;min-height:0;aspect-ratio:4/5;margin-top:.5rem}
   .around{grid-template-columns:1fr 1fr;grid-template-rows:none;gap:1rem}
   .around .slot{grid-area:1/1/2/3;width:min(21rem,100%);margin-inline:auto}
-  .around p:nth-of-type(n){grid-area:auto;align-self:stretch}
+  .around .sign:nth-of-type(n){grid-area:auto;align-self:stretch}
   .coach .slot{max-width:24rem}
   .start .panel{order:-1}
   .band .wrap{width:100%}
@@ -194,3 +208,42 @@ footer p+p{margin-top:.75rem}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pull path{animation:none}}
 .pay p+p{margin-top:.5rem}
 @media(max-width:36rem){.picks label{font-size:.9375rem;padding-inline:.15rem;letter-spacing:-.01em}}
+
+/* motion: everything here is optional and off for people who ask for less */
+@media(prefers-reduced-motion:no-preference){
+  :root{--spring:linear(0,.36 9%,.9 20%,1.13 31%,1.05 44%,.98 60%,1)}
+  html{scroll-behavior:smooth}
+  .btn,.lang,.picks label,.sign{transition:transform .55s var(--spring),background-color .2s,color .25s}
+  .btn:hover{transform:scale(1.05)}
+  .btn:active,.sign:active,.lang:active,.picks label:active{transform:scale(.95);transition-duration:.08s}
+  .send:active{transform:translateX(.5rem)}
+  .send{transition:transform .5s var(--spring)}
+  .send::before{transition:width .55s var(--spring)}
+  .sign::before{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+  .field::after{transition:transform .6s var(--spring)}
+  .picks label:has(:checked){animation:pop .55s var(--spring)}
+  .steps li{transition:border-color .5s}
+
+  .js .slot img{clip-path:inset(100% 0 0);transition:clip-path 1.25s cubic-bezier(.2,.75,.15,1)}
+  .js .slot.in img{clip-path:inset(0)}
+  .js :is(h1,h2) span{opacity:0;transform:translateY(.55em) rotate(2deg);transform-origin:0 100%;transition:opacity .5s,transform 1s var(--spring)}
+  .js :is(h1,h2) span+span{transition-delay:.16s}
+  .js .in span{opacity:1;transform:none}
+  .js :is(.stages,.contact) li{opacity:0;transform:translateY(1.25rem);transition:opacity .5s,transform .9s var(--spring)}
+  .js .in li{opacity:1;transform:none}
+  .js .in li:nth-child(2){transition-delay:.12s}
+  .js .in li:nth-child(3){transition-delay:.24s}
+  .js .in li:nth-child(4){transition-delay:.36s}
+  .panel form,#f4{animation:arrive .7s cubic-bezier(.2,.8,.2,1)}
+  #f4 h3{animation:pop .8s .5s var(--spring) backwards}
+
+  @supports(animation-timeline:view()){
+    .progress{animation:grow linear both;animation-timeline:scroll()}
+    .slot:not(.pay .slot) img{animation:drift linear both;animation-timeline:view()}
+  }
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@keyframes pop{from{transform:scale(.86)}to{transform:none}}
+@keyframes arrive{from{opacity:0;transform:translateX(2.5rem)}to{opacity:1;transform:none}}
+@keyframes grow{to{transform:none}}
+@keyframes drift{from{transform:scale(1.16) translateY(-5%)}to{transform:scale(1.16) translateY(5%)}}

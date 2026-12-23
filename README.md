@@ -6,6 +6,7 @@ Plain HTML, CSS and JavaScript with no build step. Open `index.html` in a browse
 
 - `config.js`: coach name, price, account name, contact details, open days and times
 - `index.html`: all copy. Thai is the element text, English is in `data-en` beside it
+- `motion.js`: the tangled line and the finish when a booking is made
 - `images/README.md`: the pictures the page needs, with prompts and sizes
 
 ## Before launch

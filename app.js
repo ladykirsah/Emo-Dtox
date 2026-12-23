@@ -49,6 +49,7 @@
     $("coachName").textContent = CONFIG.coach ? CONFIG.coach[lang] : say("ชื่อโค้ช: รอระบุ", "Coach name: to be set");
     labelImages();
     drawPicks();
+    drawSigns();
     if (step === 3) drawDone();
     for (const id of touched) check(id);
     if ($("pick-e").textContent) $("pick-e").textContent = pickError();
@@ -58,6 +59,54 @@
     lang = say("en", "th");
     render();
   };
+
+  // The thread in the hero pulls straight when the button is touched or the page scrolls.
+  const heroThread = new Thread($("heroThread"), { tail: 900, fade: 1, start: -0.35 });
+  let pulled = false;
+  const pullHero = () => heroThread.to(pulled ? 1 : Math.min(scrollY / 500, 1));
+  for (const [event, on] of [["pointerenter", true], ["focus", true], ["pointerleave", false], ["blur", false]]) {
+    $("heroBtn").addEventListener(event, () => {
+      pulled = on;
+      pullHero();
+    });
+  }
+  addEventListener("scroll", pullHero, { passive: true });
+  pullHero();
+
+  // Naming a feeling loosens the thread under the four signs.
+  const signThread = new Thread($("signThread"));
+  const signs = [...document.querySelectorAll(".sign")];
+  function drawSigns() {
+    const count = signs.filter((b) => b.ariaPressed === "true").length;
+    signThread.to([0, 0.35, 0.6, 0.8, 1][count]);
+    $("signText").textContent = [
+      say("ใจตอนนี้อาจยุ่งเหยิงแบบนี้", "It might feel like this inside right now."),
+      say("ขอบคุณที่บอกกันนะ", "Thank you for telling us."),
+      say("เห็นไหม เริ่มคลายแล้ว", "See, it is starting to loosen."),
+      say("ค่อย ๆ คลายไปทีละนิด", "A little looser each time."),
+      say("แบกมาเยอะเลย วางไว้ตรงนี้ก่อนได้นะ", "That is a lot to carry. You can set it down here."),
+    ][count];
+    $("signLink").hidden = !count;
+  }
+  for (const b of signs) {
+    b.onclick = () => {
+      b.ariaPressed = String(b.ariaPressed !== "true");
+      drawSigns();
+    };
+  }
+
+  // Pictures and headings arrive once, when they scroll into view.
+  const arrive = new IntersectionObserver(
+    (seen) => {
+      for (const { target, isIntersecting } of seen) {
+        if (!isIntersecting) continue;
+        target.classList.add("in");
+        arrive.unobserve(target);
+      }
+    },
+    { threshold: 0.2 },
+  );
+  for (const el of document.querySelectorAll(".slot, h1, h2, .stages, .contact")) arrive.observe(el);
 
   // Reviews
   const track = $("track");
@@ -72,7 +121,14 @@
   };
 
   // Register, pay, book
+  const picked = {};
   const panes = ["f1", "f2", "f3", "f4"].map($);
+  const stepThread = new Thread($("stepThread"));
+  function loosen() {
+    const valid = Object.values(rules).filter(([ok], i) => ok($(Object.keys(rules)[i]))).length;
+    const chosen = (picked.days !== undefined) + (picked.times !== undefined);
+    stepThread.to([0.08 * valid, 0.45 + 0.1 * $("slip").files.length, 0.62 + 0.12 * chosen, 1][step]);
+  }
   function go(to) {
     step = to;
     panes.forEach((p, i) => (p.hidden = i !== to));
@@ -80,7 +136,11 @@
       li.classList.toggle("done", i < to);
       i === to ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current");
     });
-    if (to === 3) drawDone();
+    loosen();
+    if (to === 3) {
+      drawDone();
+      setTimeout(() => celebrate($("stepThread")), 650);
+    }
     panes[to].querySelector("h3").focus({ preventScroll: true });
     $("panel").scrollIntoView({ block: "start" });
   }
@@ -102,7 +162,14 @@
     $(id + "-e").textContent = good ? "" : say(th, en);
     return good;
   }
-  for (const id in rules) $(id).addEventListener("input", () => touched.has(id) && check(id));
+  for (const id in rules) {
+    $(id).addEventListener("input", () => {
+      if (touched.has(id)) check(id);
+      $(id).parentElement.classList.toggle("ok", !!rules[id][0]($(id)));
+      loosen();
+    });
+  }
+  $("slip").onchange = loosen;
 
   $("f1").onsubmit = (e) => {
     e.preventDefault();
@@ -123,7 +190,6 @@
     if (CONFIG.openDays.includes(d.getDay())) days.push(d);
   }
   const dayName = (d, weekday) => d.toLocaleDateString(say("th-TH", "en-GB"), { weekday, day: "numeric", month: weekday });
-  const picked = {};
   function drawPicks() {
     const draw = (key, items) => {
       $(key).replaceChildren(
@@ -132,6 +198,7 @@
           const input = Object.assign(document.createElement("input"), { type: "radio", name: key, checked: picked[key] === i });
           input.onchange = () => {
             picked[key] = i;
+            loosen();
             $("pick-e").textContent = "";
           };
           label.append(input, text);
