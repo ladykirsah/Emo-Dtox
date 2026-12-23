@@ -27,3 +27,5 @@ Fonts: Prompt and Jost, both under the SIL Open Font License (`fonts/`).
 `v3/` joins the first two: a tangled thread on a pale lavender page is pulled straight, and the page parts along it to reveal the plum and gold one. Settings are in `v3/config.js`, and the thread is in `v3/thread.js`.
 
 Before launch, remove `<meta name="robots" content="noindex">` and the `claude:search` tag from `v3/index.html`, and add the canonical address, sitemap and structured data once there is a domain.
+
+The final brand name is Gentle Aura, used in `v3/`. Versions 1 and 2 keep the working name Emo-Dtox.

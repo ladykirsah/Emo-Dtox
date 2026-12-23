@@ -42,7 +42,7 @@
     $("lang").lang = say("en", "th");
     $("lang").ariaLabel = say("Switch to English", "เปลี่ยนเป็นภาษาไทย");
     document.querySelector("nav").ariaLabel = say("เมนูหลัก", "Main menu");
-    document.title = say("ปล่อยวางอดีต คลายปมในใจ กับโค้ชส่วนตัว 1:1 | Emo-Dtox", "Private Emotional Detox Coaching, Thailand | Emo-Dtox");
+    document.title = say("ปล่อยวางอดีต คลายปมในใจ กับโค้ชส่วนตัว 1:1 | Gentle Aura", "Private Emotional Detox Coaching, Thailand | Gentle Aura");
     description.content = description.dataset[lang === "en" ? "contentEn" : "contentTh"];
     const price = CONFIG.price.toLocaleString("en-US") + say(" บาท", " THB");
     for (const el of document.querySelectorAll(".price")) el.textContent = price;
