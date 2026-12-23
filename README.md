@@ -1,1 +1,19 @@
 # Emo-Dtox
+
+Landing page for a one-to-one emotional detox coaching session. Thai first, with an English switch. "Emo-Dtox" is a working name.
+
+Plain HTML, CSS and JavaScript with no build step. Open `index.html` in a browser, or serve the folder from any static host.
+
+- `config.js`: coach name, price, account name, open days and times
+- `index.html`: all copy. Thai is the element text, English is in `data-en` beside it
+- `images/README.md`: the pictures the page needs, with prompts and sizes
+
+## Before launch
+
+- Connect registration, payment slip and booking to a backend. Nothing is saved or sent today, and the page says so in two notices (`.draft` in `index.html`). Remove those once it is connected.
+- Check chosen times against the coach's real calendar. Every listed time shows as free today.
+- Replace the marked sample text for the coach and the reviews with real content.
+- Publish a privacy notice for the details the form collects.
+- Choose the final brand name.
+
+Fonts: Prompt and Jost, both under the SIL Open Font License (`fonts/`).
