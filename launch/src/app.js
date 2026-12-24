@@ -153,7 +153,7 @@
     }
     if (to === 2)
       load().then(
-        () => days.length || ($("pick-e").textContent = say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับสลิปของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your slip. Please contact us to find a time.")),
+        () => ($("unsure").hidden = !days.length) && ($("pick-e").textContent = say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับสลิปของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your slip. Please contact us to find a time.")),
         ({ message }) => ($("pick-e").textContent = say(...(troubles[message] ?? troubles.server))),
       );
     if (quietly) return;
@@ -199,6 +199,7 @@
       for (const id of ["first", "last", "phone", "email", "message"]) details[id] = $(id).value;
       if (ticket?.id) await api.update(ticket, details);
       else keep(await api.register(details));
+      keep({ name: `${details.first.trim()} ${details.last.trim()}` });
       go(1);
     });
   };
@@ -265,10 +266,20 @@
   };
   function drawDone() {
     $("doneTitle").textContent = dayName(ticket.day, "long") + say(" เวลา ", " at ") + ticket.time;
-    $("doneText").textContent = say(
-      "เรากันเวลานี้ไว้ให้คุณแล้ว เมื่อตรวจสอบการชำระเงินเสร็จ เราจะยืนยันนัดกับคุณทางเบอร์มือถือหรืออีเมล",
-      "This time is held for you. Once your payment is checked, we will confirm by phone or email.",
-    );
+    // `receipt` is the web address of a payment provider's own receipt. A payment by slip has none.
+    const { receipt } = ticket;
+    $("doneText").textContent = receipt
+      ? say("ชำระเงินเรียบร้อย นัดของคุณยืนยันแล้ว", "Your payment is complete and your session is confirmed.")
+      : say(
+          "เรากันเวลานี้ไว้ให้คุณแล้ว เมื่อตรวจสอบการชำระเงินเสร็จ เราจะยืนยันนัดกับคุณทางเบอร์มือถือหรืออีเมล",
+          "This time is held for you. Once your payment is checked, we will confirm by phone or email.",
+        );
+    $("billNo").textContent = "GA-" + ticket.id.slice(0, 8).toUpperCase();
+    $("billName").textContent = ticket.name ?? "";
+    $("billState").textContent = receipt ? say("ชำระแล้ว", "Paid") : say("รอตรวจสลิป", "Slip being checked");
+    $("receipt").hidden = !receipt;
+    $("billNote").hidden = !!receipt;
+    if (receipt) $("receipt").href = receipt;
   }
 
   // Petals that fly up when a booking is finished.

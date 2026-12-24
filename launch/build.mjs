@@ -29,7 +29,7 @@ const chats = ["review-1", "review-2", "review-3"].filter((n) => file(n));
 const pair = (v) => v?.th && v?.en;
 const needs = [
   [site.url?.startsWith("https://"), "url: the site's address, such as https://example.com"],
-  [contact.phone || contact.email || contact.line, "contact: at least a phone number, email or LINE ID"],
+  [contact.line, "contact.line: the LINE OA ID, which the choose-a-time step sends people to"],
   [contact.address, "contact.address: an address for the privacy policy"],
   [site.payee, "payee: the account name behind the QR code"],
   [pair(session.place), "session.place: where sessions happen, in th and en"],
@@ -166,11 +166,12 @@ const icons = (await read("icons.html")).trim().split("\n");
 const address = typeof contact.address === "string" ? { th: contact.address, en: contact.address } : contact.address;
 const link = (href, text) => `<a href="${esc(href)}">${esc(text)}</a>`;
 const web = (url) => link(url, new URL(url).hostname.replace("www.", "") + new URL(url).pathname.replace(/\/$/, ""));
+const lineUrl = "https://line.me/R/ti/p/" + encodeURIComponent(contact.line ?? "");
 const ways = [
   ["โทรศัพท์", "Phone", contact.phone && link("tel:" + contact.phone.replace(/[^\d+]/g, ""), contact.phone), "รอระบุเบอร์โทร", "Number to be set"],
   ["อีเมล", "Email", contact.email && link("mailto:" + contact.email, contact.email), "รอระบุอีเมล", "Email to be set"],
   ["สถานที่", "Address", address && bi("span", address.th, address.en), "รอระบุสถานที่", "Address to be set"],
-  ["LINE", "LINE", contact.line && link("https://line.me/R/ti/p/" + encodeURIComponent(contact.line), contact.line), "รอระบุ LINE ID", "LINE ID to be set"],
+  ["LINE", "LINE", contact.line && link(lineUrl, contact.line), "รอระบุ LINE ID", "LINE ID to be set"],
 ];
 const social = [contact.facebook, contact.instagram].filter(Boolean).map(web);
 const wait = (th, en) => bi("span", th, en);
@@ -220,6 +221,7 @@ const values = (lang, root) => ({
   payNote: site.live
     ? ""
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
+  lineOA: contact.line ? `<a href="${esc(lineUrl)}" target="_blank" rel="noopener">LINE OA</a>` : "LINE OA",
   doneNote: demo ? bi("p", "หน้าตัวอย่าง: การจองนี้ยังไม่ถูกบันทึกหรือส่งไปที่ใด", "Preview: this booking was not saved or sent.", 'class="draft"') : "",
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
   saveQr: qr ? bi("a", "บันทึกรูป QR", "Save the QR picture", `class="save" href="${root}${qr.plain[0][0]}" download="gentle-aura-qr.png"`) : "",

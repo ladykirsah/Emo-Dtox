@@ -314,6 +314,7 @@
 
         <form id="f3" novalidate hidden>
           <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
+          <p class="sub" id="unsure"><span data-en="Not sure about the date and time yet? Pick one slot, then message Coach Kaew on">ถ้ายังไม่แน่ใจเรื่องวันและเวลา เลือกไว้ก่อนหนึ่งเวลา แล้วทักโค้ชแก้วทาง</span> {{lineOA}}</p>
           <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
           <fieldset id="timesBox" hidden><legend data-en="Start time (Bangkok)">เวลาเริ่ม</legend><div class="picks" id="times"></div></fieldset>
           <div class="err" id="pick-e" role="alert"></div>
@@ -323,6 +324,19 @@
         <div id="f4" hidden>
           <h3 tabindex="-1" id="doneTitle"></h3>
           <p id="doneText"></p>
+          <section class="bill" aria-labelledby="billTitle">
+            <h4 id="billTitle" data-en="Your bill">บิลของคุณ</h4>
+            <dl>
+              <div><dt data-en="Bill no.">เลขที่</dt><dd id="billNo"></dd></div>
+              <div><dt data-en="Name">ชื่อ</dt><dd id="billName"></dd></div>
+              <div><dt data-en="For">รายการ</dt><dd data-en="Private session with Coach Kaew, about 3 hours">เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง</dd></div>
+              <div><dt data-en="Paid by">ชำระโดย</dt><dd data-en="PromptPay QR">QR พร้อมเพย์</dd></div>
+              <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
+              <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
+            </dl>
+            <a class="btn small" id="receipt" target="_blank" rel="noopener" hidden data-en="Open receipt">เปิดใบเสร็จ</a>
+            <p id="billNote" data-en="This is a summary of your booking, not a receipt or tax invoice.">บิลนี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี</p>
+          </section>
           {{doneNote}}
         </div>
       </div>
