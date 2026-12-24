@@ -233,7 +233,7 @@ const values = (lang, root) => ({
   contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
   contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),
   policyLink: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a> · <a href="${root}${home[lang]}terms${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking terms"}</a>`,
-  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>`,
+  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo ? `\n    <a href="${root}admin/visits.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
   payee: site.payee ? `${lang === "th" ? "ชื่อบัญชี" : "Account name"}: ${esc(site.payee)}` : lang === "th" ? "ชื่อบัญชี: รอระบุ" : "Account name: to be set",
   payNote: site.live
     ? ""
