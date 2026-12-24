@@ -46,25 +46,50 @@
     }
   }
 
-  // Client messages open large, one at a time.
-  const chats = [...document.querySelectorAll(".chat")];
-  let reading = 0;
-  function read(i) {
-    const picture = chats[i].querySelector("img");
-    if (!picture) return;
-    reading = i;
-    $("readerImage").src = picture.currentSrc || picture.src;
-    $("readerImage").alt = picture.alt;
-    if (!$("reader").open) $("reader").showModal();
-    $("reader").scrollTop = 0;
+  // Client messages and certificates open large, one at a time. On a phone, a tap on the picture zooms in.
+  const reader = $("reader");
+  const picture = $("readerImage");
+  let next;
+  function read(group, i) {
+    const small = group[i].querySelector("img");
+    if (!small) return;
+    const sizes = small.srcset.split(",");
+    picture.src = sizes.at(-1).trim().split(" ")[0] || small.src;
+    picture.alt = small.alt;
+    $("readerText").textContent = [...group[i].querySelectorAll("span,small")].map((e) => e.textContent).join(", ");
+    reader.classList.toggle("wide", group[i].matches(".certificate"));
+    reader.classList.remove("near");
+    $("readerNext").hidden = group.length < 2;
+    next = () => read(group, (i + 1) % group.length);
+    if (!reader.open) reader.showModal();
+    reader.scrollTop = 0;
   }
-  chats.forEach((chat, i) => (chat.onclick = () => read(i)));
-  if ($("reader")) {
-  $("readerNext").onclick = () => read((reading + 1) % chats.length);
-  $("readerClose").onclick = () => $("reader").close();
-  $("reader").onclick = (e) => {
-    if (e.target === $("reader")) $("reader").close();
+  for (const kind of [".chat", ".certificate"]) {
+    const group = [...document.querySelectorAll(kind)];
+    group.forEach((button, i) => (button.onclick = () => read(group, i)));
+  }
+  picture.onclick = () => reader.classList.toggle("near");
+  $("readerNext").onclick = () => next();
+  $("readerClose").onclick = () => reader.close();
+  reader.onclick = (e) => {
+    if (e.target === reader) reader.close();
   };
+
+  // The row of certificates slides. Its arrows show only when there is more than fits.
+  const row = document.querySelector(".wall ul");
+  if (row) {
+    const arrows = document.querySelector(".arrows");
+    const [back, on] = arrows.children;
+    const look = () => {
+      const more = row.scrollWidth - row.clientWidth;
+      arrows.hidden = more < 4;
+      back.disabled = row.scrollLeft < 4;
+      on.disabled = row.scrollLeft > more - 4;
+    };
+    back.onclick = () => row.scrollBy({ left: -row.clientWidth * 0.8 });
+    on.onclick = () => row.scrollBy({ left: row.clientWidth * 0.8 });
+    row.addEventListener("scroll", look, { passive: true });
+    new ResizeObserver(look).observe(row);
   }
 
   // Register, pay, book. The step is kept in this tab, because phones often reload

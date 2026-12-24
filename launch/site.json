@@ -28,11 +28,10 @@
   "coach": {
     "story": null,
     "certificates": [
-      "Certified Clearing Coach",
-      "Certified Trainer of NLP",
-      "Master Practitioner of NLP & Time Line Therapy®"
-    ],
-    "certificatesConfirmed": false
+      { "short": "Certified Clearing Coach" },
+      { "short": "Certified Trainer of NLP", "title": "Certified Trainer of Neuro-Linguistic Programming", "by": "Life Lab Academy", "year": 2026, "picture": "certificate-1" },
+      { "short": "Master Practitioner of NLP & Time Line Therapy®" }
+    ]
   },
   "session": {
     "place": null,

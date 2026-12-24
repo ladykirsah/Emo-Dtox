@@ -36,7 +36,7 @@ const needs = [
   [pair(session.changes), "session.changes: rescheduling and refund rules, in th and en"],
   [pair(session.followUp), "session.followUp: what happens after a session, in th and en"],
   [pair(coach.story), "coach.story: the coach's own words, in th and en"],
-  [coach.certificatesConfirmed, "coach.certificatesConfirmed: true once each certificate has been checked"],
+  ...coach.certificates.map((c) => [c.title && c.by && c.year && file(c.picture), `coach.certificates: "${c.short ?? c.title}" needs its title, by, year and picture, or take it out`]),
   [site.textApproved, "textApproved: true once the coach has read the page"],
   [site.legalApproved, "legalApproved: true once the privacy policy and terms have been checked"],
   [file("qr"), "media/qr: the PromptPay QR picture"],
@@ -106,7 +106,7 @@ async function picture(name) {
       Promise.all(widths.map(async (size) => [stamp(`images/${name}-${size}.${kind}`, await cached(source, `${size}.${kind}`, (to) => sharp(source).rotate().resize(size).toFormat(kind, options).toFile(to))), size]));
     // A QR code must stay sharp, so it is only ever a PNG.
     if (name === "qr") return { w, h, plain: await set("png", {}), sets: [] };
-    if (demo) return { w, h, plain: (await set("webp", { quality: 78 })).slice(-2).slice(0, 1), sets: [] }; // one size keeps the preview small
+    if (demo) return { w, h, plain: (await set("webp", { quality: 78 })).slice(name.startsWith("certificate") ? -1 : -2).slice(0, 1), sets: [] }; // one size keeps the preview small
     const [avif, webp, old] = await Promise.all([set("avif", { quality: small ? 60 : 55 }), set("webp", { quality: 78 }), small ? set("png", { palette: true }) : set("jpeg", { quality: 80, mozjpeg: true })]);
     return { w, h, plain: old, sets: [["image/avif", avif], ["image/webp", webp]] };
   })();
@@ -137,7 +137,7 @@ async function fillSlots(html, lang, root) {
     let moving = "";
     if (p) {
       const list = (items) => items.map(([path, size]) => `${root}${path} ${size}w`).join(", ");
-      const sizes = shown[name] ?? "8rem";
+      const sizes = shown[name] ?? (name.startsWith("certificate") ? "17rem" : "8rem");
       const fast = name === "hero" ? ' fetchpriority="high"' : ' loading="lazy"';
       const [middle] = p.plain[Math.floor((p.plain.length - 1) / 2)];
       inner = `<picture>${p.sets.map(([type, items]) => `<source type="${type}" srcset="${list(items)}" sizes="${sizes}">`).join("")}<img src="${root}${middle}" srcset="${list(p.plain)}" sizes="${sizes}" width="${p.w}" height="${p.h}" alt="${lang === "en" ? altEn : altTh}" decoding="async"${fast}></picture>`;
@@ -180,6 +180,9 @@ const row = (th, en, value, askTh, askEn) => {
 };
 const showChats = demo ? false : site.reviewsAllowed && chats.length > 0;
 const reviewsShown = showChats || !site.live;
+const shownCertificates = coach.certificates.filter((c) => file(c.picture));
+const titles = coach.certificates.filter((c) => c.short);
+const waiting = coach.certificates.length > shownCertificates.length;
 const storyFilm = await filmFile("coach", true);
 const qr = await picture("qr");
 
@@ -187,7 +190,14 @@ const values = (lang, root) => ({
   emotions: site.emotions,
   language: `<a class="lang" href="${root}${home[lang === "th" ? "en" : "th"]}${index}" lang="${lang === "th" ? "en" : "th"}" hreflang="${lang === "th" ? "en" : "th"}" aria-label="${lang === "th" ? "EN, switch to English" : "เปลี่ยนเป็นภาษาไทย"}">${lang === "th" ? "EN" : "ไทย"}</a>`,
   reviewsLink: reviewsShown ? bi("a", "รีวิว", "Reviews", 'href="#reviews"') : "",
-  certificates: coach.certificatesConfirmed || !site.live ? `<ul class="ticks" lang="en">${coach.certificates.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>${coach.certificatesConfirmed ? "" : bi("p", "ใบรับรองรอการยืนยัน", "Certificates to be confirmed", 'class="sample"')}` : "",
+  // The short list beside the portrait. One without a picture is marked until the certificate arrives.
+  certificates: `<ul class="ticks">${titles.map((c) => `<li><span lang="en">${esc(c.short)}</span>${file(c.picture) ? "" : " " + bi("small", "(รอใบรับรอง)", "(certificate to come)", 'class="tbc"')}</li>`).join("")}</ul>`,
+  wall: !shownCertificates.length
+    ? ""
+    : `<div class="wall wrap" id="certificates"><div><h3>${bi("span", "ใบรับรองของโค้ช", "Kaew's certificates")}</h3>${bi("p", "แตะที่ใบเพื่อดูขนาดใหญ่", "Tap one to see it larger.")}${site.live || !waiting ? "" : bi("p", "ใบอื่น ๆ จะเพิ่มตรงนี้เมื่อได้รับรูป", "The others will be added here as their pictures arrive.", 'class="tbc"')}<div class="arrows" hidden><button type="button" aria-label="${lang === "th" ? "ใบก่อนหน้า" : "Earlier certificates"}"></button><button type="button" aria-label="${lang === "th" ? "ใบถัดไป" : "More certificates"}"></button></div></div><ul>${shownCertificates
+        .map((c) => `<li><button type="button" class="certificate" aria-haspopup="dialog"><figure class="slot" data-img="images/${c.picture}.jpg" data-alt-th="ใบรับรอง ${esc(c.title)} จาก ${esc(c.by)}" data-alt-en="Certificate: ${esc(c.title)}, ${esc(c.by)}"></figure><span lang="en">${esc(c.title)}</span><small lang="en">${esc(c.by)}, ${c.year}</small></button></li>`)
+        .join("")}</ul></div>`,
+  reader: `<dialog class="reader" id="reader"><div class="page" tabindex="0" role="group" aria-labelledby="readerText"><img id="readerImage" alt=""></div><p id="readerText" lang="en"></p><div class="bar">${bi("button", "ถัดไป", "Next", 'type="button" class="quiet" id="readerNext"')}${bi("button", "ปิด", "Close", 'type="button" class="btn small" id="readerClose"')}</div></dialog>`,
   story:
     (coach.story ? bi("p", coach.story.th, coach.story.en, 'class="more"') : tbc("p", "ประวัติและประสบการณ์ของโค้ช: รอข้อมูล", "The coach's story and experience: to be added")) +
     (storyFilm ? `<video class="film" controls playsinline preload="none" src="${root}${storyFilm}" aria-label="${lang === "th" ? "โค้ชแก้วทักทาย" : "A hello from Kaew, in Thai"}"></video>` : ""),
@@ -196,8 +206,7 @@ const values = (lang, root) => ({
     : `<section class="reviews wrap" id="reviews"><h2>${bi("span", "ข้อความจากลูกค้า", "Messages from clients")}</h2>` +
       (showChats
         ? bi("p", "ข้อความที่ส่งถึงโค้ชแก้วหลังเซสชัน แตะเพื่ออ่านขนาดใหญ่ ความรู้สึกของแต่ละคนไม่เหมือนกัน", "Sent to Kaew after a session, in Thai. Tap one to read it larger. Every person's experience is different.") +
-          `<ul>${chats.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog"><figure class="slot" data-img="images/${n}.jpg" data-alt-th="ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว" data-alt-en="Message from client ${i + 1} to Kaew, in Thai"></figure></button></li>`).join("")}</ul></section>
-  <dialog class="reader" id="reader"><img id="readerImage" alt=""><div>${bi("button", "ข้อความถัดไป", "Next message", 'type="button" class="quiet" id="readerNext"')}${bi("button", "ปิด", "Close", 'type="button" class="btn small" id="readerClose"')}</div></dialog>`
+          `<ul>${chats.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog"><figure class="slot" data-img="images/${n}.jpg" data-alt-th="ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว" data-alt-en="Message from client ${i + 1} to Kaew, in Thai"></figure></button></li>`).join("")}</ul></section>`
         : tbc("p", "ข้อความของลูกค้าจะแสดงตรงนี้ เมื่อลูกค้าแต่ละคนอนุญาตแล้ว", "Client messages will appear here once each client has agreed.") + "</section>"),
   terms:
     row("สถานที่", "Place", session.place, "รอยืนยัน: พบกันที่ไหน หรือทำออนไลน์ได้ไหม", "To be confirmed: where we meet, or whether it can be online") +
@@ -274,7 +283,7 @@ for (const lang of LANGS) {
   const graph = [
     { "@type": "WebSite", ...id("website"), url: `${url}/`, name: "Gentle Aura", inLanguage: LANGS },
     { "@type": "WebPage", "@id": here + "#page", url: here, name: w.title, description: w.about, inLanguage: lang, isPartOf: id("website"), mainEntity: id("session") },
-    { "@type": "Person", ...id("coach"), name: lang === "th" ? "ธนิตา ปิติวรรณ" : "Thanita Pitiwan", alternateName: lang === "th" ? ["แก้ว", "Thanita Pitiwan"] : ["Kaew", "ธนิตา ปิติวรรณ"], jobTitle: w.job, ...(coach.certificatesConfirmed && { hasCredential: coach.certificates.map((name) => ({ "@type": "EducationalOccupationalCredential", name })) }), ...(social.length && { sameAs: [contact.facebook, contact.instagram].filter(Boolean) }) },
+    { "@type": "Person", ...id("coach"), name: lang === "th" ? "ธนิตา ปิติวรรณ" : "Thanita Pitiwan", alternateName: lang === "th" ? ["แก้ว", "Thanita Pitiwan"] : ["Kaew", "ธนิตา ปิติวรรณ"], jobTitle: w.job, ...(shownCertificates.length && { hasCredential: shownCertificates.map((c) => ({ "@type": "EducationalOccupationalCredential", name: c.title, recognizedBy: { "@type": "Organization", name: c.by } })) }), ...(social.length && { sameAs: [contact.facebook, contact.instagram].filter(Boolean) }) },
     { "@type": "Service", ...id("session"), name: w.session, serviceType: w.kind, description: w.describes, provider: id("coach"), areaServed: { "@type": "Country", name: "Thailand" }, offers: { "@type": "Offer", price: String(site.price), priceCurrency: "THB", url: here + "#start" } },
     { "@type": "FAQPage", "@id": here + "#faqpage", inLanguage: lang, mainEntity: questions },
   ];
