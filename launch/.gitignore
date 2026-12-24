@@ -1,0 +1,8 @@
+node_modules/
+dist/
+demo/
+.wrangler/
+.cache/
+.dev.vars
+media/*
+!media/README.md

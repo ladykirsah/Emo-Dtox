@@ -1,0 +1,49 @@
+{
+  "live": false,
+  "url": null,
+  "emotions": 1,
+  "price": 15900,
+  "contact": {
+    "phone": null,
+    "email": null,
+    "line": null,
+    "facebook": null,
+    "instagram": null,
+    "address": null
+  },
+  "payee": null,
+  "booking": {
+    "openDays": [1, 2, 3, 4, 5, 6],
+    "times": [
+      "10:00",
+      "13:30",
+      "17:00"
+    ],
+    "daysAhead": 30,
+    "noticeDays": 1,
+    "length": 180,
+    "gap": 30,
+    "googleCalendar": true
+  },
+  "coach": {
+    "story": null,
+    "certificates": [
+      "Certified Clearing Coach",
+      "Certified Trainer of NLP",
+      "Master Practitioner of NLP & Time Line Therapy®"
+    ],
+    "certificatesConfirmed": false
+  },
+  "session": {
+    "place": null,
+    "changes": null,
+    "followUp": null
+  },
+  "reviewsAllowed": false,
+  "keep": {
+    "unfinishedDays": 30,
+    "finishedDays": 365
+  },
+  "legalApproved": false,
+  "textApproved": false
+}

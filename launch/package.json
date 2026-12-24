@@ -1,0 +1,15 @@
+{
+  "name": "gentle-aura",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node build.mjs --check",
+    "build": "node build.mjs",
+    "demo": "node build.mjs --demo",
+    "dev": "node build.mjs && wrangler d1 migrations apply DB --local && wrangler dev",
+    "deploy": "node build.mjs && wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "test": "node build.mjs && node test/run.mjs"
+  },
+  "dependencies": { "jose": "^6.3.1" },
+  "devDependencies": { "sharp": "^0.35.6", "wrangler": "^4.177.0" }
+}
