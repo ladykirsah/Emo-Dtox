@@ -1,19 +1,30 @@
 // Sample people for the preview. None of them are real.
 {
   const day = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
-  const person = (id, status, first, more) => ({ id, status, first, last: "ตัวอย่าง", phone: "0800000000", email: "sample@example.com", message: "", lang: "th", slip: 1, day: null, time: null, in_calendar: 1, ...more });
+  const person = (id, status, first, more) => ({ id, status, first, last: "ตัวอย่าง", phone: "0800000000", email: "sample@example.com", message: "", lang: "th", slip: 0, stripe: true, amount: 1590000, left: 1590000, suggested: null, method: "promptpay", receipt: null, refunds: [], day: null, time: null, in_calendar: 1, ...more });
   const bookings = [
-    person("1", "booked", "มะลิ", { day: day(3), time: "10:00", message: "สะดวกคุยทางโทรศัพท์ช่วงเย็น" }),
-    person("2", "booked", "ใบบัว", { day: day(5), time: "13:30" }),
-    person("3", "confirmed", "Sam", { day: day(8), time: "10:00", lang: "en" }),
-    person("4", "started", "ตะวัน", { slip: 0 }),
+    person("1", "confirmed", "มะลิ", { day: day(3), time: "10:00", message: "สะดวกคุยทางโทรศัพท์ช่วงเย็น" }),
+    person("2", "confirmed", "Sam", { day: day(8), time: "10:00", lang: "en", method: "card" }),
+    person("3", "paid", "ใบบัว"),
+    person("4", "started", "ตะวัน", { stripe: false, amount: null, left: 0 }),
+    person("5", "cancelled", "ฟ้า", { day: day(4), time: "13:30", left: 0, refunds: [{ amount: 1590000, state: "requires_action", answer_by: day(40) }] }),
+    person("6", "cancelled", "ต้น", { day: day(2), time: "17:00", left: 0, method: "card", refunds: [{ amount: 1590000, state: "succeeded" }] }),
+    person("7", "cancelled", "ฝน", { day: day(1), time: "10:00", refunds: [{ amount: 1590000, state: "failed", reason: "unknown" }] }),
   ];
   globalThis.demoCall = async (method, path, data) => {
-    const i = bookings.findIndex((b) => path === "bookings/" + b.id);
+    const i = bookings.findIndex((b) => path.split("/")[1] === b.id);
     if (method === "DELETE") bookings.splice(i, 1);
-    if (method === "POST") bookings[i].status = data.status;
-    return method === "GET" ? { bookings: structuredClone(bookings), calendar: true } : { ok: true, calendar: true };
+    const b = bookings[i];
+    if (path.endsWith("/time")) Object.assign(b, data, { status: "confirmed" });
+    else if (path.endsWith("/refund")) {
+      if (!(data.amount >= 100 && data.amount <= b.left)) throw new Error("amount");
+      b.refunds.push({ amount: data.amount, state: b.method === "promptpay" ? "requires_action" : "pending", answer_by: day(45) });
+      b.left -= data.amount;
+      if (data.cancel) b.status = "cancelled";
+    } else if (method === "POST") b.status = data.status;
+    return method === "GET" ? { bookings: structuredClone(bookings), calendar: true, payment: "stripe" } : { ok: true, calendar: true };
   };
+  globalThis.demoTimes = async () => ({ days: [5, 6, 7, 9].map((n) => ({ day: day(n), times: ["10:00", "13:30", "17:00"].slice(n % 2) })) });
   globalThis.confirm = () => true; // the preview frame cannot show browser questions
   globalThis.demoSlip = () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"><rect width="480" height="640" fill="#f1e4d5"/><text x="240" y="320" text-anchor="middle" font-size="32" fill="#3b1a31">ตัวอย่างสลิป</text></svg>');
 }

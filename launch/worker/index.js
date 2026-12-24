@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import site from "../site.json";
 import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js";
+import { byStripe, closePage, giveBack, hear, leftOver, paymentPage, pendingRefund, readMessage, standing, suggested } from "./stripe.js";
 import { bangkokDay, openTimes } from "./times.js";
 
 const SLIP_LIMIT = 8 * 1024 * 1024;
@@ -114,7 +115,7 @@ async function client(request, env, ctx, path) {
     return json({ id, key }, 201);
   }
 
-  const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|time))?$/) ?? [];
+  const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|pay|time))?$/) ?? [];
   if (!id) throw new Refused(404, "not-found");
   const row = await own(request, env, id);
 
@@ -125,7 +126,20 @@ async function client(request, env, ctx, path) {
     return json({ ok: true });
   }
 
-  if (method === "PUT" && part === "slip") {
+  if (part === "pay" && byStripe) {
+    const { origin } = new URL(request.url);
+    let answer;
+    if (method === "GET") answer = await standing(env, row);
+    else if (method === "POST") {
+      if (row.status === "cancelled") throw new Refused(409, "already-booked");
+      if (!row.payment && !(await free(env)).length) throw new Refused(409, "full"); // never take money without a time to offer
+      answer = await paymentPage(env, row, origin);
+    } else throw new Refused(405, "method");
+    const receipt = answer.state === "paid" ? (await env.DB.prepare("SELECT receipt FROM bookings WHERE id=?").bind(id).first())?.receipt : undefined;
+    return json({ state: answer.state, url: method === "POST" ? answer.url : undefined, receipt });
+  }
+
+  if (method === "PUT" && part === "slip" && !byStripe) {
     if (!["started", "paid"].includes(row.status)) throw new Refused(409, "already-booked");
     const size = +(request.headers.get("Content-Length") ?? 0);
     if (!size) throw new Refused(411, "no-file");
@@ -142,31 +156,54 @@ async function client(request, env, ctx, path) {
   }
 
   if (method === "POST" && part === "time") {
-    if (row.status !== "paid") throw new Refused(409, row.status === "started" ? "no-slip" : "already-booked");
+    if (row.status !== "paid") throw new Refused(409, row.status !== "started" ? "already-booked" : byStripe ? "not-paid" : "no-slip");
     const { day, time } = await body(request);
     if (!(await free(env)).some((d) => d.day === day && d.times.includes(time))) throw new Refused(409, "taken");
-    try {
-      await env.DB.prepare("UPDATE bookings SET day=?, time=?, status='booked' WHERE id=?").bind(day, time, id).run();
-    } catch (error) {
-      if (String(error).includes("UNIQUE")) throw new Refused(409, "taken");
-      throw error;
-    }
+    await setTime(env, row, day, time);
     log("time booked", { id });
     const { origin } = new URL(request.url);
-    ctx.waitUntil(Promise.all([sync(env, id, origin), tell(env, origin, day, time)]));
+    ctx.waitUntil(Promise.all([sync(env, id, origin), note(env, `จองใหม่: ${day} ${time}`, `มีการจองใหม่ วันที่ ${day} เวลา ${time}\n${row.payment ? "ชำระเงินผ่าน Stripe แล้ว ดูได้ที่" : "ดูสลิปและยืนยันได้ที่"} ${origin}/admin/`)]));
     return json({ ok: true, day, time });
   }
   throw new Refused(405, "method");
 }
 
-// The note holds no name or contact details; those stay behind the sign-in.
-async function tell(env, origin, day, time) {
+// Money that Stripe has confirmed makes the appointment firm. A slip still waits for the coach.
+async function setTime(env, row, day, time) {
+  const status = row.status !== "paid" ? row.status : row.payment ? "confirmed" : "booked";
+  let done;
+  try {
+    done = await env.DB.prepare("UPDATE bookings SET day=?, time=?, status=?, synced=NULL WHERE id=? AND status=? AND day IS ? AND time IS ?").bind(day, time, status, row.id, row.status, row.day, row.time).run();
+  } catch (error) {
+    if (String(error).includes("UNIQUE")) throw new Refused(409, "taken");
+    throw error;
+  }
+  if (!done.meta.changes) throw new Refused(409, "changed"); // someone else changed this booking a moment ago
+}
+
+// Notes to the coach hold no name or contact details; those stay behind the sign-in.
+async function note(env, subject, text) {
   if (!env.EMAIL || !env.NOTIFY_FROM || !env.NOTIFY_TO) return;
   try {
-    await env.EMAIL.send({ from: env.NOTIFY_FROM, to: env.NOTIFY_TO, subject: `จองใหม่: ${day} ${time}`, text: `มีการจองใหม่ วันที่ ${day} เวลา ${time}\nดูสลิปและยืนยันได้ที่ ${origin}/admin/` });
+    await env.EMAIL.send({ from: env.NOTIFY_FROM, to: env.NOTIFY_TO, subject, text });
   } catch (error) {
     console.error(JSON.stringify({ message: "note not sent", error: error.code ?? String(error) }));
   }
+}
+
+// Stripe calls this when a payment arrives or a refund moves. If we fail, Stripe tries again for three days.
+async function fromStripe(request, env, ctx, origin) {
+  if (request.method !== "POST" || !byStripe) throw new Refused(405, "method");
+  if (!env.STRIPE_KEY || !env.STRIPE_WEBHOOK_SECRET) throw new Error("Stripe is not connected");
+  let event;
+  try {
+    event = await readMessage(env, request);
+  } catch {
+    throw new Refused(400, "signature");
+  }
+  const failed = await hear(env, event);
+  if (failed) ctx.waitUntil(note(env, "คืนเงินไม่สำเร็จ", `มีการคืนเงินที่ไม่สำเร็จ เงินกลับเข้าบัญชี Stripe แล้ว ดูได้ที่ ${origin}/admin/`));
+  return json({ received: true });
 }
 
 // Only people allowed in Cloudflare Access get past here. With nothing set up, nobody does.
@@ -182,18 +219,27 @@ async function staff(request, env) {
   }
 }
 
+const refundsOf = async (env, id) => (await env.DB.prepare("SELECT id, amount, state, reason, answer_by, created_at FROM refunds WHERE booking=? ORDER BY created_at").bind(id).all()).results;
+
 async function admin(request, env, path) {
   const { method } = request;
   if (method === "GET" && path === "/admin/api/bookings") {
     const { results } = await env.DB.prepare(
-      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, day, time, created_at, day IS NULL OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
+      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, payment, amount, method, receipt, day, time, created_at, day IS NULL OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
     ).all();
-    return json({ bookings: results, calendar: site.booking.googleCalendar && connected(env) });
+    const refunds = Map.groupBy((await env.DB.prepare("SELECT id, booking, amount, state, reason, answer_by, created_at FROM refunds ORDER BY created_at").all()).results, (r) => r.booking);
+    const bookings = results.map(({ payment, ...b }) => {
+      const mine = refunds.get(b.id) ?? [];
+      const left = leftOver({ ...b, payment }, mine);
+      const fair = suggested({ ...b, payment }, site.refunds, Date.now());
+      return { ...b, stripe: !!payment, refunds: mine.map(({ booking, ...r }) => r), left, suggested: fair === null ? null : Math.min(fair, left) };
+    });
+    return json({ bookings, calendar: site.booking.googleCalendar && connected(env), payment: site.payment });
   }
-  const [, id, part] = path.match(/^\/admin\/api\/bookings\/([\w-]{36})(?:\/(slip))?$/) ?? [];
+  const [, id, part] = path.match(/^\/admin\/api\/bookings\/([\w-]{36})(?:\/(slip|time|refund))?$/) ?? [];
   const row = id && (await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first());
   if (!row) throw new Refused(404, "not-found");
-  if (method === "GET" && part) {
+  if (method === "GET" && part === "slip") {
     const slip = row.slip && (await env.SLIPS.get(row.slip));
     if (!slip) throw new Refused(404, "not-found");
     return new Response(slip.body, { headers: { "Content-Type": slip.httpMetadata.contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
@@ -202,11 +248,41 @@ async function admin(request, env, path) {
     const { status } = await body(request);
     const allowed = { confirmed: ["booked"], cancelled: ["started", "paid", "booked", "confirmed"] };
     if (!allowed[status]?.includes(row.status)) throw new Refused(409, "status");
+    if (status === "cancelled" && row.session && !(await closePage(env, row)) && !row.payment) throw new Refused(409, "just-paid");
     await env.DB.prepare("UPDATE bookings SET status=? WHERE id=?").bind(status, id).run();
     log("status changed", { id, status });
     return json({ ok: true, calendar: await sync(env, id, new URL(request.url).origin) });
   }
+  if (method === "POST" && part === "time") {
+    if (!["paid", "booked", "confirmed"].includes(row.status)) throw new Refused(409, "status");
+    const { day, time } = await body(request);
+    if (!(await free(env)).some((d) => d.day === day && d.times.includes(time))) throw new Refused(409, "taken");
+    await setTime(env, row, day, time);
+    log("time changed", { id });
+    return json({ ok: true, calendar: await sync(env, id, new URL(request.url).origin) });
+  }
+  if (method === "POST" && part === "refund") {
+    const { amount, attempt, cancel } = await body(request);
+    if (!Number.isInteger(amount) || amount < 100 || amount > leftOver(row, await refundsOf(env, id))) throw new Refused(400, "amount");
+    if (typeof attempt !== "string" || !/^[\w-]{36}$/.test(attempt)) throw new Refused(400, "attempt");
+    let refund;
+    try {
+      refund = await giveBack(env, row, amount, attempt);
+    } catch (error) {
+      console.error(JSON.stringify({ message: "refund refused", id, error: error.code ?? String(error) }));
+      throw new Refused(502, error.code === "balance_insufficient" ? "balance" : "stripe");
+    }
+    log("refund asked", { id });
+    let calendar = true;
+    if (cancel === true && row.status !== "cancelled") {
+      await env.DB.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").bind(id).run();
+      calendar = await sync(env, id, new URL(request.url).origin);
+    }
+    return json({ ok: true, state: refund.status, calendar });
+  }
   if (method === "DELETE" && !part) {
+    if (pendingRefund(await refundsOf(env, id))) throw new Refused(409, "refunding");
+    if (row.session && !(await closePage(env, row)) && !row.payment) throw new Refused(409, "just-paid");
     // The calendar event goes first, so a client's name is never left behind there.
     if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
     await erase(env, [row]);
@@ -219,13 +295,14 @@ async function admin(request, env, path) {
 async function erase(env, rows) {
   const slips = rows.map((r) => r.slip).filter(Boolean);
   if (slips.length) await env.SLIPS.delete(slips);
-  if (rows.length) await env.DB.batch(rows.map((r) => env.DB.prepare("DELETE FROM bookings WHERE id=?").bind(r.id)));
+  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
 }
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/api/stripe") return await fromStripe(request, env, ctx, url.origin); // checked by its signature instead
       // Changes must come from this site's own pages.
       if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") !== url.origin) throw new Refused(403, "origin");
       if (url.pathname.startsWith("/admin")) {
@@ -247,9 +324,9 @@ export default {
     const late = await env.DB.prepare("SELECT id FROM bookings WHERE day >= ? AND synced IS NOT status LIMIT 50").bind(bangkokDay(now)).all();
     for (const { id } of late.results) await sync(env, id, site.url ?? "");
     const { results } = await env.DB.prepare(
-      "SELECT * FROM bookings WHERE (day IS NULL AND created_at < ?) OR (day IS NOT NULL AND day < ?) LIMIT 500",
+      "SELECT * FROM bookings WHERE created_at < CASE WHEN slip IS NULL AND payment IS NULL THEN ? ELSE ? END AND (day IS NULL OR day < ?) LIMIT 500",
     )
-      .bind(new Date(now - site.keep.unfinishedDays * 864e5).toISOString(), bangkokDay(now, -site.keep.finishedDays))
+      .bind(new Date(now - site.keep.unfinishedDays * 864e5).toISOString(), new Date(now - site.keep.finishedDays * 864e5).toISOString(), bangkokDay(now, -site.keep.finishedDays))
       .all();
     for (const row of results) if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
     await erase(env, results);

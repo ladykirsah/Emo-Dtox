@@ -239,7 +239,7 @@
         <div><dt data-en="Format">รูปแบบ</dt><dd data-en="Private and one to one with Kaew throughout">ส่วนตัว 1:1 กับโค้ชแก้วตลอดเซสชัน</dd></div>
         <div><dt data-en="Length">เวลา</dt><dd data-en="About 3 hours. Allow time to rest afterwards.">ประมาณ 3 ชั่วโมง ควรเผื่อเวลาพักหลังจบด้วย</dd></div>
         <div><dt data-en="What we cover">เนื้อหา</dt><dd data-en="Setting a goal, five emotions, timeline work and your next step">ตั้งเป้าหมาย สำรวจ 5 อารมณ์ ทำงานบนเส้นเวลา และสรุปก้าวต่อไป</dd></div>
-        <div><dt data-en="Booking">การจอง</dt><dd data-en="Register, pay by QR code, choose a time, then wait for us to confirm">ลงทะเบียน ชำระเงินผ่าน QR เลือกวันเวลา แล้วรอการยืนยัน</dd></div>
+        <div><dt data-en="Booking">การจอง</dt>{{howToBook}}</div>
         {{terms}}
       </dl>
     </div>
@@ -262,7 +262,7 @@
       <details><summary data-en="Is one session enough?">ครั้งเดียวพอไหม</summary><p data-en="It depends on you and what you bring. Some people find what they came for in one session, others want more time. We do not guarantee results, and you never have to book again.">ขึ้นอยู่กับเรื่องและแต่ละคน บางคนได้คำตอบที่อยากได้ในครั้งเดียว บางคนอยากใช้เวลามากกว่านั้น เราไม่รับประกันผล และคุณไม่จำเป็นต้องจองครั้งต่อไป</p></details>
       <details><summary data-en="Do I need experience with NLP or meditation?">ต้องเคยเรียน NLP หรือฝึกสมาธิมาก่อนไหม</summary><p data-en="No. The coach explains each step in plain words. If something is unclear or uncomfortable, say so at any time.">ไม่ต้อง โค้ชจะอธิบายทีละขั้นด้วยภาษาธรรมดา ถ้าขั้นไหนไม่เข้าใจหรือไม่สบายใจ บอกได้ทันที</p></details>
       <details><summary data-en="Can this replace seeing a doctor?">ใช้แทนการพบแพทย์ได้ไหม</summary><p data-en="No. Coaching is not medical treatment. If you are being treated or taking medication, ask your doctor before booking and do not stop medication on your own.">ไม่ได้ การโค้ชไม่ใช่การรักษาโรค หากกำลังรักษาหรือทานยาอยู่ กรุณาปรึกษาแพทย์ก่อนจอง และอย่าหยุดยาเอง</p></details>
-      <details><summary data-en="What happens after I register?">หลังลงทะเบียนแล้วเป็นอย่างไรต่อ</summary><p data-en="Pay by QR code, choose a day and time, then wait for us to confirm by phone or email.">ชำระเงินผ่าน QR เลือกวันและเวลา แล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล</p></details>
+      <details><summary data-en="What happens after I register?">หลังลงทะเบียนแล้วเป็นอย่างไรต่อ</summary>{{afterRegister}}</details>
       </div>
   </section>
 
@@ -300,6 +300,21 @@
           <div class="go"><button class="btn" data-en="Continue to payment">ไปที่การชำระเงิน</button></div>
         </form>
 
+        <!-- by stripe -->
+        <form id="f2" novalidate hidden>
+          <h3 tabindex="-1" data-en="Payment">ชำระเงิน</h3>
+          <div class="pay plain">
+            <strong>{{price}}</strong>
+            <p data-en="Pay by PromptPay or card on Stripe&#39;s secure page. This website never sees your card or bank details.">จ่ายด้วยพร้อมเพย์หรือบัตร บนหน้าชำระเงินที่ปลอดภัยของ Stripe เว็บไซต์นี้ไม่เห็นข้อมูลบัตรหรือบัญชีของคุณ</p>
+            <p data-en="With PromptPay, your banking app shows the payee as Stripe Payments (Thailand) Ltd.">ถ้าสแกนพร้อมเพย์ แอปธนาคารจะแสดงชื่อผู้รับเป็น Stripe Payments (Thailand) Ltd.</p>
+            <p data-en="Once you have paid, you come back here to choose your time.">เมื่อจ่ายแล้ว คุณจะกลับมาเลือกเวลาที่หน้านี้</p>
+          </div>
+          <div class="err" id="f2-e" role="alert"></div>
+          {{payNote}}
+          <div class="go"><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="Pay with Stripe">ไปหน้าชำระเงิน</button></div>
+        </form>
+        <!-- end -->
+        <!-- by slip -->
         <form id="f2" novalidate hidden>
           <h3 tabindex="-1" data-en="Scan to pay">สแกนเพื่อชำระเงิน</h3>
           <div class="pay">
@@ -311,6 +326,7 @@
           {{payNote}}
           <div class="go"><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="I have paid">ชำระเงินแล้ว</button></div>
         </form>
+        <!-- end -->
 
         <form id="f3" novalidate hidden>
           <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
@@ -318,7 +334,7 @@
           <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
           <fieldset id="timesBox" hidden><legend data-en="Start time (Bangkok)">เวลาเริ่ม</legend><div class="picks" id="times"></div></fieldset>
           <div class="err" id="pick-e" role="alert"></div>
-          <div class="go"><button class="quiet" type="button" data-back="1" data-en="Back to payment">กลับไปที่การชำระเงิน</button><button class="btn" data-en="Book this time">จองเวลานี้</button></div>
+          <div class="go">{{backFromTimes}}<button class="btn" data-en="Book this time">จองเวลานี้</button></div>
         </form>
 
         <div id="f4" hidden>
@@ -330,7 +346,7 @@
               <div><dt data-en="Bill no.">เลขที่</dt><dd id="billNo"></dd></div>
               <div><dt data-en="Name">ชื่อ</dt><dd id="billName"></dd></div>
               <div><dt data-en="For">รายการ</dt><dd data-en="Private session with Coach Kaew, about 3 hours">เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง</dd></div>
-              <div><dt data-en="Paid by">ชำระโดย</dt><dd data-en="PromptPay QR">QR พร้อมเพย์</dd></div>
+              <div><dt data-en="Paid by">ชำระโดย</dt>{{paidBy}}</div>
               <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
               <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
             </dl>

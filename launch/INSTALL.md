@@ -3,7 +3,7 @@
 `npm run check` lists what is still missing, in plain words. While `"live"` is false in `site.json`, the site is hidden from search engines and marked as a test.
 
 ## 1. Fill in the details
-1. Fill in `site.json`: address, contacts, account name behind the QR, place, changes, follow-up, open days and start times.
+1. Fill in `site.json`: address, contacts, place, changes, refunds, follow-up, open days and start times.
 2. Put the pictures and films in `media/` (see `media/README.md`).
 3. Choose the five emotions design: `"emotions"` 1 lanterns, 2 breath, 3 water.
 
@@ -26,15 +26,30 @@ Until this is done, clients cannot choose a time. To open without it, set `"goog
 3. Copy the Calendar ID from the same page into `CALENDAR_ID` in `wrangler.jsonc`.
 4. Run `npx wrangler secret put GOOGLE_ACCOUNT` and paste the whole JSON key. Then delete the key file. Never put it in the repository or in a chat.
 
-How it works: a booking appears as "รอตรวจสลิป" until the coach confirms it at `/admin/`. Anything marked busy closes that time, with the gap from `site.json` on each side. Change or cancel a booking at `/admin/`, not in Google Calendar, because the site does not read changes made to its own events.
+How it works: a booking paid through Stripe appears as confirmed at once. One paid by slip appears as "รอตรวจสลิป" until the coach confirms it at `/admin/`. Anything marked busy closes that time, with the gap from `site.json` on each side. Change or cancel a booking at `/admin/`, not in Google Calendar, because the site does not read changes made to its own events.
 
-## 5. Try it, then go live
-1. Run `npm run deploy` and make a test booking. Check the calendar and `/admin/`, then delete the booking.
+## 5. Stripe
+Until this is done, clients can register but not pay. The account must be registered in Thailand to offer PromptPay, in the name of whoever receives the money. Start in a Stripe sandbox, which takes no real money.
+1. In Stripe, under Settings then Payment methods, turn on PromptPay and cards. Nothing in the code needs to change for this.
+2. Under Developers then API keys, create a key with limited permissions: write for Checkout Sessions and Refunds, read for PaymentIntents and Charges, none for the rest. It starts with `rk_`. Do not use the full `sk_` key.
+3. Run `npx wrangler secret put STRIPE_KEY` and paste it.
+4. Under Webhooks, add a destination for your own account, in the snapshot format, with the address `https://<the site>/api/stripe` and these five events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`. This step is required. Without it, a client who pays and closes the page is not marked as paid, and refunds never show as done.
+5. Run `npx wrangler secret put STRIPE_WEBHOOK_SECRET` and paste the signing secret, which starts with `whsec_`.
+6. Under Settings, fill in the public business name, support contacts and privacy policy address, which appear on receipts. Keep the "Successful payments" emails on: Thai accounts must send receipts.
+7. Fill in `"refunds"` in `site.json`, for example `[{ "daysBefore": 7, "percent": 100 }, { "daysBefore": 2, "percent": 50 }]`. It only sets the first amount shown to the coach, who can change it. The wording for clients goes in `session.changes`.
+
+How it works: the client pays on Stripe's page and comes back to choose a time, which confirms the appointment. At `/admin/` the coach can move an appointment or return money. A PromptPay refund waits until the client answers Stripe's email with a bank account; a card refund goes back by itself. Stripe keeps its fee on a refunded payment, and a refund needs enough money in the Stripe balance.
+
+The site refuses a test key when `"live"` is true, and a live key when it is false. Before going live, repeat steps 2 to 5 in the real account.
+
+To take a slip instead of Stripe, set `"payment"` to `"slip"`, fill in `payee` and add the QR picture to `media/`.
+
+## 6. Try it, then go live
+1. Run `npm run deploy` and make a test booking with a [Stripe test card](https://docs.stripe.com/testing). Check the calendar and `/admin/`, move it, refund it, then delete it.
 2. Have a Thai lawyer check the privacy policy and booking terms, and have the coach read every page.
 3. Set `legalApproved`, `textApproved` and `live` to true. The build stops if anything is missing.
 4. Run `npm run deploy`, then add the site to Google Search Console and send it `/sitemap.xml`.
 
 ## Later
 - A note to the coach for each booking: turn on `send_email` in `wrangler.jsonc`, and fill in `NOTIFY_FROM` and `NOTIFY_TO`.
-- Card or automatic PromptPay payment: Stripe can replace the slip step.
-- `npm test` runs the whole booking on your own computer with a pretend calendar.
+- `npm test` runs the whole booking on your own computer with a pretend calendar and a pretend Stripe, once for each way to pay.

@@ -385,6 +385,9 @@ details p{padding-bottom:1.25rem}
 .bill .total dd{white-space:nowrap;font:400 1.5rem/1.4 var(--serif)}
 .bill .btn{margin-top:1rem}
 .bill p{margin-top:.75rem;font-size:.875rem;line-height:1.55}
+.pay.plain{display:block}
+.plain strong{display:block;color:var(--ink);font:400 1.75rem/1.4 var(--serif)}
+.plain p{margin-top:.5rem;max-width:34rem}
 .sub{margin:-.85rem 0 1.5rem}
 .sub a{white-space:nowrap}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem;margin-bottom:1.25rem}
@@ -618,5 +621,17 @@ footer .legal{display:flex;flex-wrap:wrap;gap:.35rem 2rem;padding-block:1.25rem 
 #list h2{font-size:1.25rem}
 .said{margin-top:.5rem;padding-left:.9rem;border-left:2px solid var(--gold);white-space:pre-wrap}
 .acts{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.5rem;margin-top:.75rem}
+
+.money{margin-top:.35rem}
+.money a{margin-left:.5rem}
+.sheet{width:min(28rem,100% - 1.5rem);padding:1.5rem;border:0;border-radius:1rem;background:#fff;color:var(--ink)}
+.sheet::backdrop{background:#1d0b18b3}
+.sheet h2{font-size:1.35rem}
+.sheet label{display:block;margin-top:1rem}
+.sheet p{margin-top:.75rem}
+.sheet :is(select,input[type=number]){display:block;width:100%;height:3rem;margin-top:.3rem;padding:0 .8rem;border:1px solid #b59f8c;border-radius:.4rem;background:#fff;color:var(--ink);font:400 1rem var(--sans)}
+.sheet .check{margin-top:1.25rem}
+.sheet .check label{margin:0}
+.sheet .go{margin-top:1.5rem}
 
 #readerClose{margin-left:auto}

@@ -11,6 +11,8 @@
     "instagram": null,
     "address": null
   },
+  "payment": "stripe",
+  "refunds": null,
   "payee": null,
   "booking": {
     "openDays": [1, 2, 3, 4, 5, 6],

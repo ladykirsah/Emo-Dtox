@@ -8,8 +8,14 @@
     "demo": "node build.mjs --demo",
     "dev": "node build.mjs && wrangler d1 migrations apply DB --local && wrangler dev",
     "deploy": "node build.mjs && wrangler deploy && wrangler d1 migrations apply DB --remote",
-    "test": "node build.mjs && node test/run.mjs"
+    "test": "node build.mjs && node test/run.mjs stripe && node test/run.mjs slip"
   },
-  "dependencies": { "jose": "^6.3.1" },
-  "devDependencies": { "sharp": "^0.35.6", "wrangler": "^4.177.0" }
+  "dependencies": {
+    "jose": "^6.3.1",
+    "stripe": "^23.4.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6",
+    "wrangler": "^4.177.0"
+  }
 }

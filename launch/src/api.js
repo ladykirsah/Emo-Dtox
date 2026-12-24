@@ -20,5 +20,7 @@ const api = {
   register: (details) => api.call("POST", "bookings", details),
   update: ({ id, key }, details) => api.call("PUT", "bookings/" + id, details, key),
   slip: ({ id, key }, file) => api.call("PUT", `bookings/${id}/slip`, file, key),
+  pay: ({ id, key }) => api.call("POST", `bookings/${id}/pay`, undefined, key),
+  payment: ({ id, key }) => api.call("GET", `bookings/${id}/pay`, undefined, key),
   book: ({ id, key }, day, time) => api.call("POST", `bookings/${id}/time`, { day, time }, key),
 };

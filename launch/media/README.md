@@ -8,7 +8,7 @@ Put each file in this folder with the name below, then run `npm run build`. The 
 | coach | a real photo of the coach | jpg, png, webp |
 | anger, sadness, fear, guilt, hurt | the five flowers, no background | png, webp |
 | share | the picture shown when the link is shared, 1200 x 630 | jpg, png |
-| qr | the PromptPay QR code | png |
+| qr | the PromptPay QR code, only when `payment` is `slip` | png |
 | hero, door, window | short silent films, optional | mp4, mov |
 | coach | the coach's hello, with sound, optional | mp4, mov |
 | certificate-1, certificate-2, ... | one straight photo of each certificate, any shape | jpg, png |

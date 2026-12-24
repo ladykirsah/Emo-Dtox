@@ -107,6 +107,10 @@
     calendar: ["ตอนนี้ดูเวลาว่างไม่ได้ อีกสักครู่กดอีกครั้ง ข้อมูลที่ส่งแล้วยังอยู่ครบ", "We cannot see the free times right now. Press again in a moment. What you have sent is safe."],
     "slip-type": ["ไฟล์นี้เปิดไม่ได้ ใช้รูป JPG, PNG, WebP หรือ HEIC", "We cannot open that file. Use a JPG, PNG, WebP or HEIC picture."],
     "slip-size": ["รูปใหญ่เกิน 8 MB ลองส่งเป็นภาพหน้าจอ", "That picture is over 8 MB. Try a screenshot instead."],
+    full: ["ตอนนี้ยังไม่มีเวลาว่าง เราจึงยังไม่รับเงิน กรุณาติดต่อเรา", "There are no free times right now, so we are not taking payment yet. Please contact us."],
+    unpaid: ["ยังไม่มีการชำระเงิน กดชำระเงินเมื่อพร้อม", "Nothing has been paid yet. Press the button when you are ready."],
+    waiting: ["ธนาคารกำลังยืนยันการชำระเงิน ไม่ต้องจ่ายซ้ำ อีกสักครู่กดปุ่มนี้อีกครั้ง", "Your bank is still confirming the payment. Do not pay again. Press the button again in a moment."],
+    "not-paid": ["ชำระเงินก่อน แล้วจึงเลือกเวลา", "Please pay first, then choose a time."],
     "no-slip": ["ส่งรูปสลิปก่อน แล้วจึงเลือกเวลา", "Send your slip first, then choose a time."],
     "already-booked": ["การจองนี้เสร็จแล้ว หากต้องการแก้ไข กรุณาติดต่อเรา", "This booking is already complete. Contact us to change it."],
     "not-found": ["ไม่พบการจองนี้แล้ว กรุณาลงทะเบียนใหม่", "We can no longer find this booking. Please register again."],
@@ -135,7 +139,7 @@
   function loosen() {
     const valid = Object.values(rules).filter(([ok], i) => ok($(Object.keys(rules)[i]))).length;
     const chosen = (picked.day !== undefined) + (picked.time !== undefined);
-    const at = [0.06 * valid, 0.36 + 0.14 * ($("slip").files.length || ticket?.slip ? 1 : 0), 0.7 + 0.12 * chosen, 1][step];
+    const at = [0.06 * valid, 0.36 + 0.14 * ($("slip")?.files.length || ticket?.slip || ticket?.paid ? 1 : 0), 0.7 + 0.12 * chosen, 1][step];
     $("stepRail").style.setProperty("--at", at);
   }
   function go(to, quietly) {
@@ -153,7 +157,9 @@
     }
     if (to === 2)
       load().then(
-        () => ($("unsure").hidden = !days.length) && ($("pick-e").textContent = say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับสลิปของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your slip. Please contact us to find a time.")),
+        () => ($("unsure").hidden = !days.length) && ($("pick-e").textContent = ticket.paid
+          ? say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับเงินของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your payment. Please contact us to find a time.")
+          : say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับสลิปของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your slip. Please contact us to find a time.")),
         ({ message }) => ($("pick-e").textContent = say(...(troubles[message] ?? troubles.server))),
       );
     if (quietly) return;
@@ -185,10 +191,11 @@
       loosen();
     });
   }
-  $("slip").onchange = () => {
-    $("f2-e").textContent = "";
-    loosen();
-  };
+  if ($("slip"))
+    $("slip").onchange = () => {
+      $("f2-e").textContent = "";
+      loosen();
+    };
 
   $("f1").onsubmit = (e) => {
     e.preventDefault();
@@ -200,11 +207,12 @@
       if (ticket?.id) await api.update(ticket, details);
       else keep(await api.register(details));
       keep({ name: `${details.first.trim()} ${details.last.trim()}` });
-      go(1);
+      go(ticket.paid ? 2 : 1);
     });
   };
   $("f2").onsubmit = (e) => {
     e.preventDefault();
+    if (!$("slip")) return run(e.target, "f2-e", async () => settle(await api.pay(ticket)));
     const [file] = $("slip").files;
     if (!file && !ticket.slip) {
       $("f2-e").textContent = say("แนบรูปสลิปโอนเงินก่อน", "Add your payment slip first");
@@ -217,6 +225,15 @@
       go(2);
     });
   };
+
+  // Stripe's own page takes the payment, then sends the client back here.
+  function settle({ state, url, receipt }) {
+    if (state === "paid") {
+      keep({ paid: true, receipt });
+      go(2);
+    } else if (url) location.assign(url);
+    else throw new Error(state === "waiting" ? "waiting" : "unpaid");
+  }
 
   const dayName = (day, style) => new Date(day + "T00:00:00Z").toLocaleDateString(say("th-TH", "en-GB"), { timeZone: "UTC", weekday: style, day: "numeric", month: style });
   async function load() {
@@ -266,9 +283,8 @@
   };
   function drawDone() {
     $("doneTitle").textContent = dayName(ticket.day, "long") + say(" เวลา ", " at ") + ticket.time;
-    // `receipt` is the web address of a payment provider's own receipt. A payment by slip has none.
-    const { receipt } = ticket;
-    $("doneText").textContent = receipt
+    const { paid, receipt } = ticket;
+    $("doneText").textContent = paid
       ? say("ชำระเงินเรียบร้อย นัดของคุณยืนยันแล้ว", "Your payment is complete and your session is confirmed.")
       : say(
           "เรากันเวลานี้ไว้ให้คุณแล้ว เมื่อตรวจสอบการชำระเงินเสร็จ เราจะยืนยันนัดกับคุณทางเบอร์มือถือหรืออีเมล",
@@ -276,9 +292,8 @@
         );
     $("billNo").textContent = "GA-" + ticket.id.slice(0, 8).toUpperCase();
     $("billName").textContent = ticket.name ?? "";
-    $("billState").textContent = receipt ? say("ชำระแล้ว", "Paid") : say("รอตรวจสลิป", "Slip being checked");
+    $("billState").textContent = paid ? say("ชำระแล้ว", "Paid") : say("รอตรวจสลิป", "Slip being checked");
     $("receipt").hidden = !receipt;
-    $("billNote").hidden = !!receipt;
     if (receipt) $("receipt").href = receipt;
   }
 
@@ -314,6 +329,13 @@
 
   // Pick up where this tab left off; otherwise look up the free times when the form comes near.
   if (ticket?.step) go(ticket.step, true);
+  // Back from the payment page. The address says so, but only the server knows whether money arrived.
+  const back = new URLSearchParams(location.search).get("pay");
+  if (back) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    if (ticket?.step === 1) run($("f2"), "f2-e", async () => settle(await api.payment(ticket)));
+    else if (!ticket) $("f1-e").textContent = say("ถ้าชำระเงินไปแล้ว ไม่ต้องลงทะเบียนหรือจ่ายซ้ำ ติดต่อเราเพื่อเลือกเวลาได้เลย", "If you have already paid, do not register or pay again. Contact us and we will find your time.");
+  }
   new IntersectionObserver(
     ([{ isIntersecting }], watch) => {
       if (!isIntersecting) return;

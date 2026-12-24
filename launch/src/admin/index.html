@@ -16,6 +16,24 @@
   <ul id="list"></ul>
 </main>
 <dialog class="reader" id="slip"><img id="slipImage" alt="สลิปโอนเงิน"><div class="bar"><a class="quiet" id="slipOpen" target="_blank">เปิดรูปเต็ม</a><button class="btn small" id="slipClose" type="button">ปิด</button></div></dialog>
+<dialog class="sheet" id="move" aria-labelledby="moveTitle"><form method="dialog">
+  <h2 id="moveTitle">เปลี่ยนเวลา</h2>
+  <p id="moveWho"></p>
+  <label for="moveDay">วัน</label><select id="moveDay"></select>
+  <label for="moveTime">เวลาเริ่ม</label><select id="moveTime"></select>
+  <p class="err" id="moveNote" role="alert"></p>
+  <div class="go"><button class="quiet" type="submit" formnovalidate>ปิด</button><button class="btn small" id="moveGo" type="button">บันทึกเวลาใหม่</button></div>
+</form></dialog>
+<dialog class="sheet" id="refund" aria-labelledby="refundTitle"><form method="dialog">
+  <h2 id="refundTitle">คืนเงิน</h2>
+  <p id="refundWho"></p>
+  <label for="refundBaht">จำนวนเงินที่คืน (บาท)</label><input id="refundBaht" type="number" inputmode="decimal" min="1" step="0.01" aria-describedby="refundHint">
+  <p id="refundHint"></p>
+  <p id="refundHow"></p>
+  <div class="check" id="refundOff"><input id="refundCancel" type="checkbox"><label for="refundCancel">ยกเลิกนัดนี้ด้วย และเปิดเวลาให้คนอื่นจอง</label></div>
+  <p class="err" id="refundNote" role="alert"></p>
+  <div class="go"><button class="quiet" type="submit" formnovalidate>ปิด</button><button class="btn small" id="refundGo" type="button">คืนเงิน</button></div>
+</form></dialog>
 <script src="{{js}}"></script>
 </body>
 </html>

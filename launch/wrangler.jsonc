@@ -28,6 +28,9 @@
   },
   // The Google service account key is a secret, never written here:
   //   npx wrangler secret put GOOGLE_ACCOUNT
+  // So are Stripe's two:
+  //   npx wrangler secret put STRIPE_KEY
+  //   npx wrangler secret put STRIPE_WEBHOOK_SECRET
   "triggers": { "crons": ["0 20 * * *"] },
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } }
 }

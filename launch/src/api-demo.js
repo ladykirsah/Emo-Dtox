@@ -11,5 +11,8 @@ const api = {
   register: async () => ({ id: "demo", key: "demo" }),
   update: async () => ({}),
   slip: async () => ({}),
+  // The preview has no payment page to open, so it goes on as if the client had paid.
+  pay: async () => ({ state: "paid" }),
+  payment: async () => ({ state: "paid" }),
   book: async (_, day, time) => ({ day, time }),
 };

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { Script } from "node:vm";
 import sharp from "sharp";
 import { legal } from "./src/legal.js";
 import { roomy } from "./worker/calendar.js";
@@ -27,11 +28,19 @@ const { contact, session, coach, booking } = site;
 const flowers = ["anger", "sadness", "fear", "guilt", "hurt"];
 const chats = ["review-1", "review-2", "review-3"].filter((n) => file(n));
 const pair = (v) => v?.th && v?.en;
+const byStripe = site.payment === "stripe";
+if (!byStripe && site.payment !== "slip") throw new Error('payment: must be "stripe" or "slip"');
+if (site.refunds && !site.refunds.every((r) => r.daysBefore >= 0 && r.percent >= 0 && r.percent <= 100)) throw new Error("refunds: each rule needs daysBefore, and percent from 0 to 100");
 const needs = [
   [site.url?.startsWith("https://"), "url: the site's address, such as https://example.com"],
   [contact.line, "contact.line: the LINE OA ID, which the choose-a-time step sends people to"],
   [contact.address, "contact.address: an address for the privacy policy"],
-  [site.payee, "payee: the account name behind the QR code"],
+  ...(byStripe
+    ? [[site.refunds, 'refunds: what the coach gives back, such as [{ "daysBefore": 7, "percent": 100 }, { "daysBefore": 2, "percent": 50 }]. It must match session.changes']]
+    : [
+        [site.payee, "payee: the account name behind the QR code"],
+        [file("qr"), "media/qr: the PromptPay QR picture"],
+      ]),
   [pair(session.place), "session.place: where sessions happen, in th and en"],
   [pair(session.changes), "session.changes: rescheduling and refund rules, in th and en"],
   [pair(session.followUp), "session.followUp: what happens after a session, in th and en"],
@@ -39,7 +48,6 @@ const needs = [
   ...coach.certificates.map((c) => [c.title && c.by && c.year && file(c.picture), `coach.certificates: "${c.short ?? c.title}" needs its title, by, year and picture, or take it out`]),
   [site.textApproved, "textApproved: true once the coach has read the page"],
   [site.legalApproved, "legalApproved: true once the privacy policy and terms have been checked"],
-  [file("qr"), "media/qr: the PromptPay QR picture"],
   [file("coach"), "media/coach: a real photo of the coach"],
   ...["hero", "door", "bouquet", "window", "share", ...flowers].map((n) => [file(n), `media/${n}: picture`]),
   [!site.reviewsAllowed || chats.length, "media/review-1 to review-3: the client messages, since reviewsAllowed is true"],
@@ -185,7 +193,7 @@ const shownCertificates = coach.certificates.filter((c) => file(c.picture));
 const titles = coach.certificates.filter((c) => c.short);
 const waiting = coach.certificates.length > shownCertificates.length;
 const storyFilm = await filmFile("coach", true);
-const qr = await picture("qr");
+const qr = !byStripe && (await picture("qr"));
 
 const values = (lang, root) => ({
   emotions: site.emotions,
@@ -220,7 +228,15 @@ const values = (lang, root) => ({
   payee: site.payee ? `${lang === "th" ? "ชื่อบัญชี" : "Account name"}: ${esc(site.payee)}` : lang === "th" ? "ชื่อบัญชี: รอระบุ" : "Account name: to be set",
   payNote: site.live
     ? ""
+    : byStripe
+      ? bi("p", demo ? "หน้าตัวอย่าง: ยังไม่ได้เชื่อม Stripe กดแล้วจะข้ามไปขั้นต่อไปเหมือนจ่ายเงินแล้ว ไม่มีการเก็บเงิน" : "หน้าทดสอบ: ใช้บัตรทดสอบของ Stripe เท่านั้น ไม่มีการเก็บเงินจริง", demo ? "Preview: Stripe is not connected yet. The button goes on as if you had paid. No money is taken." : "Test site: use Stripe's test cards only. No real money is taken.", 'class="draft"')
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
+  backFromTimes: byStripe ? bi("button", "แก้ไขข้อมูล", "Edit my details", 'class="quiet" type="button" data-back="0"') : bi("button", "กลับไปที่การชำระเงิน", "Back to payment", 'class="quiet" type="button" data-back="1"'),
+  paidBy: byStripe ? bi("dd", "Stripe", "Stripe") : bi("dd", "QR พร้อมเพย์", "PromptPay QR"),
+  howToBook: byStripe ? bi("dd", "ลงทะเบียน ชำระเงิน แล้วเลือกวันเวลา นัดยืนยันทันที", "Register, pay, then choose a time. Your session is confirmed at once") : bi("dd", "ลงทะเบียน ชำระเงินผ่าน QR เลือกวันเวลา แล้วรอการยืนยัน", "Register, pay by QR code, choose a time, then wait for us to confirm"),
+  afterRegister: byStripe
+    ? bi("p", "ชำระเงินด้วยพร้อมเพย์หรือบัตร แล้วเลือกวันและเวลา เมื่อเลือกแล้วนัดของคุณจะยืนยันทันที", "Pay by PromptPay or card, then choose a day and time. Your session is confirmed as soon as you choose.")
+    : bi("p", "ชำระเงินผ่าน QR เลือกวันและเวลา แล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล", "Pay by QR code, choose a day and time, then wait for us to confirm by phone or email."),
   lineOA: contact.line ? `<a href="${esc(lineUrl)}" target="_blank" rel="noopener">LINE OA</a>` : "LINE OA",
   doneNote: demo ? bi("p", "หน้าตัวอย่าง: การจองนี้ยังไม่ถูกบันทึกหรือส่งไปที่ใด", "Preview: this booking was not saved or sent.", 'class="draft"') : "",
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
@@ -245,7 +261,7 @@ function head(lang, root, { title, about, path = "", graph }) {
     about && `<meta name="description" content="${esc(about)}">`,
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta name="theme-color" content="#33142a">',
-    demo && '<meta name="claude:search" content="Gentle Aura launch preview: the site as it will go live, with working steps for register, slip and booking, an English page, a privacy policy and booking terms. Nothing is sent from the preview.">',
+    demo && '<meta name="claude:search" content="Gentle Aura launch preview: the site as it will go live, with working steps for register, payment and booking, an English page, a privacy policy and booking terms. Nothing is sent from the preview.">',
     (!site.live || demo) && '<meta name="robots" content="noindex">',
     url && !demo && `<link rel="canonical" href="${at(lang)}">\n<link rel="alternate" hreflang="th" href="${at("th")}">\n<link rel="alternate" hreflang="en" href="${at("en")}">\n<link rel="alternate" hreflang="x-default" href="${at("th")}">`,
     graph && `<meta property="og:type" content="website">\n<meta property="og:site_name" content="Gentle Aura">\n<meta property="og:locale" content="${lang === "th" ? "th_TH" : "en_US"}">\n<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(about)}">`,
@@ -268,7 +284,9 @@ const plain = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&
 
 const template = await read("page.html");
 // Only the chosen emotions design goes into the page.
-const page = template.replace(/\n\s*<!-- Design (\d)[^]*?(?=\n\s*<!-- Design|\n\s*<div class="after")/g, (part, n) => (+n === site.emotions ? part.replace(/<!--.*?-->/, "") : ""));
+const page = template
+  .replace(/ *<!-- by (\w+) -->\n([^]*?) *<!-- end -->\n/g, (_, way, part) => (way === site.payment ? part : ""))
+  .replace(/\n\s*<!-- Design (\d)[^]*?(?=\n\s*<!-- Design|\n\s*<div class="after")/g, (part, n) => (+n === site.emotions ? part.replace(/<!--.*?-->/, "") : ""));
 
 for (const lang of LANGS) {
   const root = lang === "en" ? "../" : demo ? "" : "/";
@@ -349,6 +367,7 @@ if (!demo) {
 }
 
 for (const [path, content] of files) {
+  if (path.endsWith(".js")) new Script(content, { filename: path }); // stops the build on a typing mistake
   await mkdir(`${out}/${path}`.replace(/\/[^/]*$/, ""), { recursive: true });
   await writeFile(`${out}/${path}`, content);
 }
