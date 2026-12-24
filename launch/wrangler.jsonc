@@ -23,6 +23,7 @@
   "vars": {
     "TEAM_DOMAIN": "", // https://<team>.cloudflareaccess.com
     "POLICY_AUD": "", // from the Access application that guards /admin
+    "OWNERS": "", // the coach's sign-in email; more than one with commas. They always get in and can add others.
     "CALENDAR_ID": "", // the coach's calendar, from its settings page in Google Calendar
     "NOTIFY_FROM": "",
     "NOTIFY_TO": ""

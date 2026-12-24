@@ -1,14 +1,8 @@
 // The coach's results page: where people come from, what they see and where they stop.
 {
   const $ = (id) => document.getElementById(id);
-  const get =
-    globalThis.demoResults ??
-    (async (days) => {
-      const reply = await fetch("/admin/api/visits?days=" + days);
-      if (!reply.ok) throw new Error(reply.status);
-      return reply.json();
-    });
-  let lang = localStorage.getItem("deskLang") === "en" ? "en" : "th";
+  const get = globalThis.demoResults ?? ((days) => desk.call("GET", "visits?days=" + days));
+  let lang = desk.lang;
   let days = 30;
   let data;
   const t = (th, en) => (lang === "en" ? en : th);
@@ -133,12 +127,8 @@
   }
 
   function draw() {
-    document.documentElement.lang = lang;
     document.title = t("ผู้เข้าชมเว็บ", "Website visitors") + " | Gentle Aura";
-    $("title").textContent = $("toVisits").textContent = t("ผู้เข้าชมเว็บ", "Website visitors");
-    $("toBookings").textContent = t("การจอง", "Bookings");
-    $("language").textContent = t("English", "ไทย");
-    $("language").lang = t("en", "th");
+    $("title").textContent = t("ผู้เข้าชมเว็บ", "Website visitors");
     $("periods").ariaLabel = t("ช่วงเวลา", "Period");
     $("periods").replaceChildren(
       ...[7, 30, 90].map((n) => {
@@ -191,10 +181,10 @@
       $("state").textContent = t("โหลดไม่ได้ เปิดหน้านี้ใหม่อีกครั้ง", "This did not load. Open the page again.");
     }
   }
-  $("language").onclick = () => {
-    lang = t("en", "th");
-    localStorage.setItem("deskLang", lang);
+  desk.menu("visitors");
+  desk.changed.push(() => {
+    lang = desk.lang;
     draw();
-  };
-  load();
+  });
+  desk.ready.then(load);
 }

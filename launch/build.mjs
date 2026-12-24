@@ -236,7 +236,7 @@ const values = (lang, root) => ({
   contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
   contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),
   policyLink: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a> · <a href="${root}${home[lang]}terms${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking terms"}</a>`,
-  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo && !forCoach ? `\n    <a href="${root}admin/visits.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
+  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo && !forCoach ? `\n    <a href="${root}admin/index.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
   payee: site.payee ? `${lang === "th" ? "ชื่อบัญชี" : "Account name"}: ${esc(site.payee)}` : lang === "th" ? "ชื่อบัญชี: รอระบุ" : "Account name: to be set",
   payNote: site.live
     ? ""
@@ -436,10 +436,16 @@ files.set("icon.svg", await read("icon.svg"));
 files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ไม่พบหน้านี้ | Gentle Aura</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/${css}"></head><body><main class="wrap paper-page"><h1>ไม่พบหน้านี้</h1><p>ลิงก์อาจเก่าหรือพิมพ์ไม่ครบ</p><p lang="en">We could not find this page.</p><p><a class="btn" href="/">กลับหน้าแรก</a></p></main></body></html>`);
 
 // ---- The coach's booking list ----
-const adminJs = stamp("admin/admin.js", (demo ? await read("admin/demo.js") : "") + (await read("admin/admin.js")));
-const resultsJs = stamp("admin/results.js", (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
-const staffPage = async (name, script) => (await read(`admin/${name}.html`)).replace("{{css}}", (demo ? "../" : "/") + css).replace("{{js}}", (demo ? "../" : "/") + script).replace("{{bookings}}", demo ? "index.html" : "/admin/").replace("{{visits}}", demo ? "visits.html" : "/admin/visits");
-if (forCoach) for (const script of [adminJs, resultsJs]) files.delete(script);
+const shell = async () => (demo ? await read("admin/demo.js") : "") + (await read("admin/shell.js"));
+const adminJs = stamp("admin/desk.js", (await shell()) + (await read("admin/desk.js")));
+const resultsJs = stamp("admin/results.js", (await shell()) + (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
+const deskCss = stamp("admin/desk.css", await read("admin/desk.css"));
+const staffPage = async (name, script) => {
+  const at = demo ? "../" : "/";
+  const words = { css: at + css, deskcss: at + deskCss, js: at + script, desk: demo ? "index.html" : "/admin/", visits: demo ? "visits.html" : "/admin/visits" };
+  return (await read(`admin/${name}.html`)).replace("{{shell}}", await read("admin/shell.html")).replace(/{{(\w+)}}/g, (_, word) => words[word]);
+};
+if (forCoach) for (const file of [adminJs, resultsJs, deskCss]) files.delete(file);
 else {
   files.set("admin/visits.html", await staffPage("visits", resultsJs));
   files.set("admin/index.html", await staffPage("index", adminJs));
