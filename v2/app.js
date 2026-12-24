@@ -4,6 +4,8 @@
   const root = document.documentElement;
   let lang = "th";
   let step = 0;
+  const description = document.querySelector("meta[name=description]");
+  description.dataset.contentTh = description.content;
   const say = (th, en) => (lang === "th" ? th : en);
 
   // Image slots: swap the note for the picture once the file exists.
@@ -32,6 +34,7 @@
     ["email", "รอระบุอีเมล", "Email to be set"],
     ["address", "รอระบุสถานที่", "Address to be set"],
     ["line", "รอระบุ LINE ID", "LINE ID to be set"],
+    ["social", "รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set"],
   ];
 
   function render() {
@@ -41,14 +44,17 @@
     $("lang").lang = say("en", "th");
     $("lang").ariaLabel = say("Switch to English", "เปลี่ยนเป็นภาษาไทย");
     document.querySelector("nav").ariaLabel = say("เมนูหลัก", "Main menu");
-    document.title = say("Emo-Dtox โค้ชส่วนตัวเพื่อใจที่เบาลง", "Emo-Dtox private coaching for a lighter heart");
+    document.title = say("ปล่อยวางอดีต คลายปมในใจ กับโค้ชส่วนตัว 1:1 | Gentle Aura", "Private Emotional Detox Coaching, Thailand | Gentle Aura");
+    description.content = description.dataset[lang === "en" ? "contentEn" : "contentTh"];
     const price = CONFIG.price.toLocaleString("en-US") + say(" บาท", " THB");
     for (const el of document.querySelectorAll(".price")) el.textContent = price;
     $("payee").textContent = CONFIG.payee || say("ชื่อบัญชี: รอระบุ", "Account name: to be set");
-    for (const [key, th, en] of contacts) $("c-" + key).textContent = CONFIG.contact[key] || say(th, en);
+    for (const [key, th, en] of contacts) {
+      for (const el of document.querySelectorAll(`[data-contact=${key}]`)) el.textContent = CONFIG.contact[key] || say(th, en);
+    }
     labelImages();
     drawPicks();
-    drawRelease();
+    emotions.draw();
     if (step === 3) drawDone();
     for (const id of touched) check(id);
     if ($("pick-e").textContent) $("pick-e").textContent = pickError();
@@ -59,48 +65,8 @@
     render();
   };
 
-  // Five emotions: tap a flower and its sand runs through the glass.
-  const glass = new Hourglass($("glass"), {
-    anger: "#b5363f", sadness: "#8fa3dc", fear: "#8a68b5", guilt: "#ecd699", hurt: "#e39aa3",
-  });
-  const flowers = [...document.querySelectorAll(".emotion")];
-  const replies = {
-    anger: ["โกรธได้ แล้วก็ค่อย ๆ วางได้", "It is fine to be angry, and fine to put it down."],
-    sadness: ["ความเศร้าก็มีที่ให้ไหลออก", "Sadness has somewhere to go too."],
-    fear: ["กลัวอยู่ ก็ยังก้าวต่อได้", "You can be afraid and still move."],
-    guilt: ["ให้อภัยตัวเองได้นะ", "You are allowed to forgive yourself."],
-    hurt: ["เจ็บมานาน พักตรงนี้ก่อน", "It has hurt for a while. Rest here a moment."],
-  };
-  let lastFlower = null;
-  function drawRelease() {
-    const count = flowers.filter((b) => b.ariaPressed === "true").length;
-    $("rail").style.setProperty("--at", count / flowers.length);
-    $("after").hidden = count < flowers.length;
-    $("releaseText").textContent = !lastFlower
-      ? say("ตอนนี้ทุกอย่างอาจอัดแน่นอยู่ข้างใน", "Right now it may all be packed inside.")
-      : count === flowers.length
-        ? say("เบาลงแล้ว ตรงนี้คือปัจจุบัน", "Lighter now. This is the present.")
-        : say(...replies[lastFlower]);
-  }
-  for (const b of flowers) {
-    b.onclick = () => {
-      if (b.ariaPressed === "true") return;
-      b.ariaPressed = "true";
-      lastFlower = b.dataset.key;
-      glass.release(lastFlower);
-      drawRelease();
-    };
-  }
-  $("turn").onclick = async () => {
-    flowers[0].focus({ preventScroll: true });
-    if (!still.matches) {
-      await $("glass").animate([{ transform: "none" }, { transform: "rotate(180deg)" }], { duration: 1100, easing: "cubic-bezier(.6,0,.2,1)" }).finished;
-    }
-    glass.reset();
-    for (const b of flowers) b.ariaPressed = "false";
-    lastFlower = null;
-    drawRelease();
-  };
+  const emotions = new Emotions($("release"), { say, still });
+  $("release").addEventListener("design", (e) => emotions.show(e.detail));
 
   // Pictures and headings arrive once, when they scroll into view.
   const arrive = new IntersectionObserver(

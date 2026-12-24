@@ -28,4 +28,6 @@ Fonts: Prompt and Jost, both under the SIL Open Font License (`fonts/`).
 
 Before launch, remove `<meta name="robots" content="noindex">` and the `claude:search` tag from `v3/index.html`, and add the canonical address, sitemap and structured data once there is a domain.
 
-The final brand name is Gentle Aura, used in `v3/`. Versions 1 and 2 keep the working name Emo-Dtox.
+The final brand name is Gentle Aura, used in `v2/` and `v3/`. Version 1 keeps the working name Emo-Dtox.
+
+Version 2 is the design being taken forward. `v2/options.js` adds a bar for comparing three subtitle fonts and three designs for the five emotions section. Once they are chosen, remove that file, its script tag, and the fonts and designs that are not used.
