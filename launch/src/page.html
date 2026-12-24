@@ -268,7 +268,7 @@
           <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
           <div id="pickBody">
             <p class="sub" id="unsure"><span data-en="Not sure about the date and time yet? Pick one slot, then message Coach Kaew on">ถ้ายังไม่แน่ใจเรื่องวันและเวลา เลือกไว้ก่อนหนึ่งเวลา แล้วทักโค้ชแก้วทาง</span> {{lineOA}}</p>
-            <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div><div class="turn"><button class="quiet" type="button" id="daysBack" data-en="Earlier days">วันก่อนหน้า</button><button class="quiet" type="button" id="daysOn" data-en="Later days">วันถัดไป</button></div></fieldset>
+            <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"><p class="sub" data-en="Opening the free days. If they do not appear, load this page again.">กำลังเปิดวันว่าง ถ้ายังไม่ขึ้น ลองเปิดหน้านี้ใหม่อีกครั้ง</p></div><div class="turn"><button class="quiet" type="button" id="daysBack" hidden data-en="Earlier days">วันก่อนหน้า</button><button class="quiet" type="button" id="daysOn" hidden data-en="Later days">วันถัดไป</button></div></fieldset>
             <fieldset id="timesBox" hidden><legend><span data-en="Start time (Bangkok),">เวลาเริ่ม</span> <span id="timesOf"></span></legend><div class="picks" id="times"></div></fieldset>
           </div>
           <div class="err" id="pick-e" role="alert"></div>
@@ -306,7 +306,6 @@
           <div class="pay plain">
             <p data-en="Pay by PromptPay or card on Stripe&#39;s secure page. This website never sees your card or bank details.">จ่ายด้วยพร้อมเพย์หรือบัตร บนหน้าชำระเงินที่ปลอดภัยของ Stripe เว็บไซต์นี้ไม่เห็นข้อมูลบัตรหรือบัญชีของคุณ</p>
             <p data-en="With PromptPay, your banking app shows the payee as Stripe Payments (Thailand) Ltd.">ถ้าสแกนพร้อมเพย์ แอปธนาคารจะแสดงชื่อผู้รับเป็น Stripe Payments (Thailand) Ltd.</p>
-            <p data-en="Once you have paid, your session is confirmed and Stripe emails you a receipt.">เมื่อจ่ายแล้ว นัดของคุณยืนยันทันที และ Stripe จะส่งใบเสร็จไปทางอีเมล</p>
           </div>
           <div class="err" id="f2-e" role="alert"></div>
           {{payNote}}

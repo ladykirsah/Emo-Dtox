@@ -6,7 +6,7 @@
   const baht = (satang) => (satang / 100).toLocaleString("en-US") + say(" บาท", " THB");
   // Coming back from Stripe, the address has no key any more, so this tab remembers it.
   const back = new URLSearchParams(location.search).get("pay");
-  const secret = location.hash.slice(1) || (back && sessionStorage.getItem("bill")) || "";
+  const secret = location.hash.slice(1) || (back && store.getItem("bill")) || "";
   if (back) history.replaceState(null, "", location.pathname + "#" + secret);
   const [id, key] = secret.split(".");
   const refundWords = {
@@ -70,7 +70,7 @@
     $("billPay").disabled = true;
     try {
       const { state, url } = await api.payRest(id, key);
-      sessionStorage.setItem("bill", secret);
+      store.setItem("bill", secret);
       if (url) return location.assign(url);
       await show(state === "paid");
     } catch (error) {

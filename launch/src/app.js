@@ -101,12 +101,12 @@
   // Time, details, payment, done. The step is kept in this tab, because phones often reload
   // the page after a trip to the banking app.
   const picked = {};
-  let ticket = JSON.parse(sessionStorage.getItem("booking") ?? "null");
+  let ticket = JSON.parse(store.getItem("booking") ?? "null");
   let days;
-  const keep = (more) => sessionStorage.setItem("booking", JSON.stringify((ticket = { ...ticket, ...more })));
+  const keep = (more) => store.setItem("booking", JSON.stringify((ticket = { ...ticket, ...more })));
   const forget = () => {
     ticket = null;
-    sessionStorage.removeItem("booking");
+    store.removeItem("booking");
   };
   // Heard by visits.js, which keeps it only for people who agreed to be counted.
   const mark = (what) => document.dispatchEvent(new CustomEvent("mark", { detail: what }));
@@ -436,7 +436,14 @@
 
   // Pick up where this tab left off; otherwise look up the free times when the form comes near.
   if (ticket?.day) Object.assign(picked, { day: ticket.day, time: ticket.time });
-  if (ticket?.step) go(ticket.step, true);
+  if (ticket?.step)
+    try {
+      go(ticket.step, true);
+    } catch {
+      // What this tab kept no longer fits the page. The first step always works.
+      forget();
+      go(0, true);
+    }
   // Back from the payment page. The address says so, but only the server knows whether money arrived.
   const back = new URLSearchParams(location.search).get("pay");
   if (back) {

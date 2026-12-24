@@ -6,16 +6,24 @@
   const { google, meta, days } = box.dataset;
   const asks = ["visits", ...(google ? ["google"] : []), ...(meta ? ["meta"] : [])];
   const home = !!$("start"); // the privacy page has the settings, but is not counted
-  const read = (store, key) => {
+  const read = (where, key) => {
     try {
-      return JSON.parse(store.getItem(key));
+      return JSON.parse(globalThis[where].getItem(key));
     } catch {
       return null;
     }
   };
+  // Without storage a yes or a no could not be remembered, so nothing is asked or counted.
+  const canKeep = () => {
+    try {
+      return !!localStorage;
+    } catch {
+      return false;
+    }
+  };
   const DAY = 864e5;
   const answer = () => {
-    const said = read(localStorage, "cookies");
+    const said = read("localStorage", "cookies");
     return said?.wording === WORDING && Date.now() - said.at < 365 * DAY && asks.every((a) => said.asked.includes(a)) ? said : null;
   };
   const send =
@@ -48,10 +56,10 @@
   function begin() {
     if (running || !home) return;
     running = true;
-    let me = read(localStorage, "visitor");
+    let me = read("localStorage", "visitor");
     if (!me || Date.now() - me.at > days * DAY) localStorage.setItem("visitor", JSON.stringify((me = { id: crypto.randomUUID(), at: Date.now() })));
     // One visit lasts while the tab is open, including the trip to the payment page.
-    let now = read(sessionStorage, "visit");
+    let now = read("sessionStorage", "visit");
     if (!now || Date.now() - now.at > 2 * 3600e3) now = { id: crypto.randomUUID() };
     sessionStorage.setItem("visit", JSON.stringify({ id: now.id, at: Date.now() }));
     const tags = new URLSearchParams(location.search);
@@ -140,7 +148,7 @@
     else {
       running = false;
       waiting.clear();
-      const me = read(localStorage, "visitor") ?? read(localStorage, "leaving");
+      const me = read("localStorage", "visitor") ?? read("localStorage", "leaving");
       localStorage.removeItem("visitor");
       sessionStorage.removeItem("visit");
       if (me) await erase(me);
@@ -176,11 +184,11 @@
   $("cookiesAgain").onclick = (e) => show(e.currentTarget);
 
   const said = answer();
-  const leaving = read(localStorage, "leaving");
+  const leaving = read("localStorage", "leaving");
   if (leaving) erase(leaving);
   if (said) {
     if (said.yes.includes("visits")) begin();
     if (said.yes.includes("google")) beginGoogle();
     if (said.yes.includes("meta")) beginMeta();
-  } else if (home && !navigator.globalPrivacyControl) show(); // a browser set to refuse tracking has already answered
+  } else if (home && canKeep() && !navigator.globalPrivacyControl) show(); // a browser set to refuse tracking has already answered
 }

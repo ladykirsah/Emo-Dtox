@@ -13,8 +13,8 @@ const api = {
   slip: async ({ day, time }) => ({ day, time }),
   // The preview has no payment page to open, so it goes on as if the client had paid, with sample bills.
   kept: (more) => {
-    const all = { deposit: true, ...JSON.parse(sessionStorage.getItem("sample") ?? "{}"), ...more };
-    sessionStorage.setItem("sample", JSON.stringify(all));
+    const all = { deposit: true, ...JSON.parse(store.getItem("sample") ?? "{}"), ...more };
+    store.setItem("sample", JSON.stringify(all));
     return all;
   },
   async pay({ day, time }, plan) {

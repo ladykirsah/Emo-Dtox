@@ -118,7 +118,7 @@ async function picture(name) {
       Promise.all(widths.map(async (size) => [stamp(`images/${name}-${size}.${kind}`, await cached(source, `${size}.${kind}`, (to) => sharp(source).rotate().resize(size).toFormat(kind, options).toFile(to))), size]));
     // A QR code must stay sharp, so it is only ever a PNG.
     if (name === "qr") return { w, h, plain: await set("png", {}), sets: [] };
-    if (demo) return { w, h, plain: (await set("webp", { quality: 78 })).slice(name.startsWith("certificate") ? -1 : -2).slice(0, 1), sets: [] }; // one size keeps the preview small
+    if (demo) return { w, h, plain: (await set("webp", { quality: 78 })).slice(/^(certificate|review)/.test(name) ? -1 : -2).slice(0, 1), sets: [] }; // one size keeps the preview small
     const [avif, webp, old] = await Promise.all([set("avif", { quality: small ? 60 : 55 }), set("webp", { quality: 78 }), small ? set("png", { palette: true }) : set("jpeg", { quality: 80, mozjpeg: true })]);
     return { w, h, plain: old, sets: [["image/avif", avif], ["image/webp", webp]] };
   })();
@@ -146,7 +146,7 @@ async function pictureTag(name, alt, root) {
   const p = await picture(name);
   if (!p) return null;
   const list = (items) => items.map(([path, size]) => `${root}${path} ${size}w`).join(", ");
-  const sizes = shown[name] ?? (name.startsWith("certificate") ? "17rem" : "8rem");
+  const sizes = shown[name] ?? (name.startsWith("certificate") ? "17rem" : name.startsWith("review") ? "(max-width:44rem) 90vw, 24rem" : "8rem");
   const fast = name === "hero" ? ' fetchpriority="high"' : ' loading="lazy"';
   const [middle] = p.plain[Math.floor((p.plain.length - 1) / 2)];
   return `<picture>${p.sets.map(([type, items]) => `<source type="${type}" srcset="${list(items)}" sizes="${sizes}">`).join("")}<img src="${root}${middle}" srcset="${list(p.plain)}" sizes="${sizes}" width="${p.w}" height="${p.h}" alt="${alt}" decoding="async"${fast}></picture>`;
@@ -167,7 +167,7 @@ for (const f of await readdir("src/fonts")) files.set("fonts/" + f, await readFi
 const tidy = (css) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\n\s*/g, "\n").trim();
 const css = stamp("styles.css", tidy((await readFile("src/styles.css", "utf8")) + (forCoach ? await readFile("src/options.css", "utf8") : "")));
 const read = (f) => readFile("src/" + f, "utf8");
-const js = stamp("site.js", (await Promise.all([read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js"), ...(forCoach ? [read("options.js")] : [])])).join("\n"));
+const js = stamp("site.js", (await Promise.all([read("store.js"), read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js"), ...(forCoach ? [read("options.js")] : [])])).join("\n"));
 const visitsJs = stamp("visits.js", (demo ? "globalThis.demoVisits = async () => {}; // the preview counts nothing\n" : "") + (await read("visits.js")));
 // Hides what will arrive with a movement, and shows it all if the movement has not started in three seconds.
 const mark = '{const h=document.documentElement;h.classList.add("js");setTimeout(()=>"moving"in h.dataset||h.classList.remove("js"),3000)}';
@@ -266,8 +266,9 @@ const page = template
 // The questions in page.html are the starting text. The coach can change them in the back office.
 const QUESTIONS = /<details><summary data-en="([^"]*)">([^<]*)<\/summary><p data-en="([^"]*)">([^<]*)<\/p><\/details>/g;
 const priceWord = (s) => plain(s).replace(/\{\{price(-\w+)?\}\}/g, "{price}");
-const reviews = site.reviewsAllowed && !demo ? chats : []; // never in a preview
-const allowed = [...coach.certificates.map((c) => c.picture), ...reviews].filter((name) => file(name));
+// The launch preview is private and may show the messages, so that the section looks as it will. The page for the coach never does.
+const reviews = demo && !forCoach ? ["review-1", "review-2", "review-3"].filter(pictureFile) : site.reviewsAllowed && !demo ? chats : [];
+const allowed = [...coach.certificates.map((c) => c.picture), ...reviews.filter(pictureFile)].filter((name) => file(name) || reviews.includes(name));
 
 // Puts a page in the site. The server also gets a copy with the coach's pieces left open, see worker/live.js.
 const put = (path, html, live) => {
@@ -329,7 +330,7 @@ ${homeLinks(bottom)}
 
 // ---- The private bill page ----
 if (byStripe) {
-  const billJs = stamp("bill.js", (demo ? await read("api-demo.js") : await read("api.js")) + (await read("bill.js")));
+  const billJs = stamp("bill.js", (await read("store.js")) + (demo ? await read("api-demo.js") : await read("api.js")) + (await read("bill.js")));
   for (const lang of LANGS) {
     const { html: home_, live } = made[lang];
     const base = demo ? (lang === "en" ? "../" : "") : "/";

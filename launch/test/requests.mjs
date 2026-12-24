@@ -83,7 +83,9 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
   await p.click("#readerClose");
   await shows("coach's message", "#note p", "A Safe Space for Change");
   await shows("reviews", "#reviews h2 span");
-  say(!(await p.locator(".chat").count()), "no client chats until the clients agree");
+  if (forCoach) say(!(await p.locator(".chat").count()), "no client chats on the page for the coach");
+  else say((await p.evaluate(async () => { for (const i of document.querySelectorAll(".chat img")) { i.scrollIntoView(); await i.decode(); } return [...document.querySelectorAll(".chat img")].filter((i) => i.naturalWidth > 200 && i.getBoundingClientRect().height > 150).length; })) === 3, "the private preview shows the reviews section filled in");
+  say(await p.evaluate(() => { const at = [...document.querySelectorAll("footer nav a")].map((a) => a.getBoundingClientRect()); return at.every((a, i) => !i || (a.top >= at[i - 1].bottom - 1 && a.left === at[0].left)); }), "footer menu: one link on each line");
   await shows("price", "#price .sum strong", "15,900");
   await shows("deposit of 5,000 as an option", "#price .split", "5,000");
   for (const id of await p.evaluate(() => [...document.querySelectorAll("#faq details")].map((_, i) => i + 1))) if (id === 1) await shows("FAQs", "#faq summary");
@@ -136,6 +138,25 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
   const [bill] = await Promise.all([p.context().waitForEvent("page"), p.click("#receipt")]);
   await bill.waitForLoadState();
   say((await bill.locator("body").innerText()).includes("5,000"), "the bill opens at once with the amount paid", bill.url());
+
+  // The days never stay blank, whatever the browser allows or remembers from before.
+  for (const [before, what] of [
+    [() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get() { throw new Error("refused"); } }); }, "the days show in a browser that refuses storage"],
+    [() => { try { sessionStorage.setItem("booking", JSON.stringify({ step: 3, day: "2026-01-05", time: "10:00" })); } catch {} }, "the days show when an old booking no longer fits"],
+  ]) {
+    const again = await (await browser.newContext({ viewport: { width, height } })).newPage();
+    await again.addInitScript(before);
+    await again.goto(at(page));
+    await again.locator("#panel").scrollIntoViewIfNeeded();
+    await again.waitForTimeout(500);
+    say((await again.locator("#days label").count()) === 9 && (await again.locator("#days").isVisible()), what);
+    await again.close();
+  }
+  const bare = await (await browser.newContext({ viewport: { width, height } })).newPage();
+  await bare.route(/site-\w+\.js/, (route) => route.abort());
+  await bare.goto(at(page));
+  say((await bare.locator("#days").innerText()).trim() && !(await bare.locator("#daysOn").isVisible()), "if the page did not load fully, it says what to do");
+  await bare.close();
 
   if (forCoach) {
     for (const [i, scene] of [[2, ".breath"], [3, ".pond"], [1, ".lanterns"]]) {

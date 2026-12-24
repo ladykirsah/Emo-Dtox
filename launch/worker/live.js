@@ -33,7 +33,7 @@ const asset = (env, path) => env.ASSETS.fetch("https://assets.local/" + path);
 // What the build knows: the starting questions, and the pictures that came with the site.
 export const starting = async (env) => (await asset(env, "live/start.json")).json();
 
-const tag = ({ id, kind, width, height }) => `<picture><img src="/pictures/${id}" srcset="/pictures/${id} ${width}w" sizes="${kind === "certificate" ? "17rem" : "8rem"}" width="${width}" height="${height}" alt="{alt}" decoding="async" loading="lazy"></picture>`;
+const tag = ({ id, kind, width, height }) => `<picture><img src="/pictures/${id}" srcset="/pictures/${id} ${width}w" sizes="${kind === "certificate" ? "17rem" : "(max-width:44rem) 90vw, 24rem"}" width="${width}" height="${height}" alt="{alt}" decoding="async" loading="lazy"></picture>`;
 
 export async function livePage(request, env, path) {
   const { lang, file } = PAGES[path];
