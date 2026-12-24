@@ -79,7 +79,7 @@
     },
     { threshold: 0.2 },
   );
-  for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome ul, .reviews ul, .contact")) arrive.observe(el);
+  for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome, .reviews ul, .contact")) arrive.observe(el);
 
   // Client messages open large, one at a time.
   const chats = [...document.querySelectorAll(".chat")];

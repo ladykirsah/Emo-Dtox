@@ -313,7 +313,7 @@ blockquote{margin:0}
 .reader div{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;padding:.6rem 1.25rem;background:#161416}
 
 /* one session */
-.price-list{padding-block:clamp(3rem,5vw,4.5rem);background:var(--sand)}
+.price-list{margin-bottom:0;padding-block:clamp(3rem,5vw,4.5rem);background:var(--sand)}
 .price-list .wrap{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:2rem clamp(2rem,5vw,4.5rem)}
 .price-list dl{margin:0}
 .price-list dl div{border-color:#cdb28d}
@@ -328,7 +328,7 @@ summary{padding:.9rem 0;color:var(--ink);font-size:1rem;cursor:pointer}
 details p{padding-bottom:1.25rem}
 
 /* register, pay, book */
-.start{margin-bottom:0;padding-block:clamp(3.5rem,6vw,5.5rem);background:#fffdfa}
+.start{margin-block:0;padding-block:clamp(3.5rem,6vw,5.5rem);background:#fffdfa}
 .start .wrap{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(2rem,5vw,4.5rem);align-items:start}
 .start .wrap>div:first-child .slot{aspect-ratio:1.36}
 .contact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem 1.25rem;margin-top:1.75rem}
@@ -510,7 +510,7 @@ footer .legal{display:flex;flex-wrap:wrap;gap:.35rem 2rem;padding-block:1.25rem 
   .js :is(h1,h2) :nth-child(3){transition-delay:.36s}
   .js .in :is(span,em){opacity:1;translate:0}
   .js :is(.process ol,.outcome ul,.reviews ul,.contact)>li{opacity:0;translate:0 1.5rem;transition:opacity .6s,translate .9s cubic-bezier(.2,.8,.2,1)}
-  .js .in>li{opacity:1!important;translate:0!important}
+  .js :is(.in,.in>ul)>li{opacity:1!important;translate:0!important}
   .js .jar{transform:none}
   .js .in .jar{transform:rotate(58deg);transition:transform 1.3s .3s var(--spring)}
   .js .flow li :is(svg,span){opacity:0}
@@ -530,10 +530,10 @@ footer .legal{display:flex;flex-wrap:wrap;gap:.35rem 2rem;padding-block:1.25rem 
   .reader[open]{animation:pop .45s var(--spring)}
   .chat{transition:transform .6s var(--spring)}
   .chat:hover{transform:translateY(-.4rem)}
-  .js .in>li:nth-child(2){transition-delay:.14s}
-  .js .in>li:nth-child(3){transition-delay:.28s}
-  .js .in>li:nth-child(4){transition-delay:.42s}
-  .js .in>li:nth-child(5){transition-delay:.56s}
+  .js :is(.in,.in>ul)>li:nth-child(2){transition-delay:.14s}
+  .js :is(.in,.in>ul)>li:nth-child(3){transition-delay:.28s}
+  .js :is(.in,.in>ul)>li:nth-child(4){transition-delay:.42s}
+  .js :is(.in,.in>ul)>li:nth-child(5){transition-delay:.56s}
 }
 @property --turn{syntax:"<angle>";inherits:true;initial-value:0deg}
 @keyframes orbit{to{--turn:360deg}}
