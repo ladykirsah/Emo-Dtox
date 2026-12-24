@@ -1,4 +1,4 @@
-// For comparing designs only. Remove this file and its script tag once the font and section are chosen.
+// For comparing designs only. Remove this file and its script tag once the section is chosen.
 {
   const bar = document.createElement("aside");
   bar.className = "options";
@@ -25,7 +25,6 @@
     return box;
   };
   bar.append(
-    group("Font", ["1 Plex", "2 Krub", "3 Sarabun"], (n) => (document.documentElement.dataset.font = n)),
     group("Emotions", ["1 Lanterns", "2 Breath", "3 Water"], (n) => {
       const section = document.getElementById("release");
       section.dispatchEvent(new CustomEvent("design", { detail: n }));
