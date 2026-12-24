@@ -12,3 +12,4 @@ Save each picture here with the exact file name. The page picks it up on its own
 | `window.jpg` | at least 1200 × 880, landscape | White flowers by an open window |
 | `anger.png`, `sadness.png`, `fear.png`, `guilt.png`, `hurt.png` | 600 × 450, white background | Red flower, blue hydrangea, lavender, cream lily, pink rose |
 | `qr.png` | square | The QR image from the coach's bank app |
+| `review-1.jpg` to `review-3.jpg` | cropped chat screenshots | Client messages. Never commit these: this repository is public. Profile pictures must be hidden, and each client must agree before the page goes public. |

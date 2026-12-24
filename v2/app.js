@@ -79,7 +79,26 @@
     },
     { threshold: 0.2 },
   );
-  for (const el of document.querySelectorAll(".slot, h1, h2, .process ol, .outcome ul, .reviews ul, .contact")) arrive.observe(el);
+  for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome ul, .reviews ul, .contact")) arrive.observe(el);
+
+  // Client messages open large, one at a time.
+  const chats = [...document.querySelectorAll(".chat")];
+  let reading = 0;
+  function read(i) {
+    const picture = chats[i].querySelector("img");
+    if (!picture) return;
+    reading = i;
+    $("readerImage").src = picture.src;
+    $("readerImage").alt = picture.alt;
+    if (!$("reader").open) $("reader").showModal();
+    $("reader").scrollTop = 0;
+  }
+  chats.forEach((chat, i) => (chat.onclick = () => read(i)));
+  $("readerNext").onclick = () => read((reading + 1) % chats.length);
+  $("readerClose").onclick = () => $("reader").close();
+  $("reader").onclick = (e) => {
+    if (e.target === $("reader")) $("reader").close();
+  };
 
   // Register, pay, book
   const picked = {};
