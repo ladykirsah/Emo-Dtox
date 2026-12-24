@@ -9,7 +9,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import Stripe from "stripe";
-import { openTimes } from "../worker/times.js";
+import { openTimes, plannedTimes } from "../worker/times.js";
 import { depositFor, dueAt, ledger, reminder, share } from "../worker/terms.js";
 import { sourceOf } from "../worker/visits.js";
 import { outsideBusy, roomy } from "../worker/calendar.js";
@@ -34,6 +34,12 @@ if (!existsSync("dist/index.html")) throw new Error("run npm run build first");
   assert.deepEqual(left("2026-12-25T06:00:00Z", "2026-12-25T06:01:00Z").includes("10:00"), false);
   assert.deepEqual(left("2026-12-24T17:00:00Z", "2026-12-25T17:00:00Z"), undefined, "an all-day event closes the day");
   assert.ok(roomy(rules) && !roomy({ ...rules, gap: 31 }));
+  // Days off, and single times opened or closed by hand.
+  const own = { ...rules, off: [{ first: "2026-12-25", last: "2026-12-30" }], slots: [{ day: "2026-12-25", time: "11:00", open: 1 }, { day: "2026-12-31", time: "10:00", open: 0 }] };
+  assert.deepEqual(openTimes(own, now, []).map((d) => [d.day, ...d.times]), [["2026-12-25", "11:00"], ["2026-12-31", "13:30", "17:00"], ["2027-01-01", ...rules.times]]);
+  assert.deepEqual(openTimes(rules, now, [{ day: "2026-12-25", time: "11:00" }])[0].times, ["17:00"], "a booking at an unusual time blocks the times it runs into");
+  assert.deepEqual(openTimes({ ...rules, noticeDays: 0 }, Date.parse("2026-12-24T14:00:00+07:00"), [])[0], { day: "2026-12-24", times: ["17:00"] }, "times that are over are not offered");
+  assert.deepEqual(plannedTimes({ ...rules, openDays: [] }, "2026-12-25"), []);
 }
 
 // ---- The money rules on their own ----
@@ -149,6 +155,7 @@ const vars = {
   GOOGLE_CALENDAR_URL: mockUrl,
   TEAM_DOMAIN: mockUrl,
   POLICY_AUD: "test",
+  OWNERS: "Coach@example.com",
   STRIPE_KEY: "rk_test_pretend",
   STRIPE_WEBHOOK_SECRET: "whsec_pretend",
   STRIPE_API: mockUrl,
@@ -216,8 +223,20 @@ const step = async (name, run) => {
 
 try {
   await until(async () => fetch(base + "/").then((r) => r.ok, () => false), "the server did not start:\n" + output).catch(async () => until(async () => fetch(base + "/").then((r) => r.ok, () => false), "the server did not start:\n" + output));
-  const pass = await new SignJWT({ email: "coach@example.com" }).setProtectedHeader({ alg: "RS256", kid: "1" }).setIssuer(mockUrl).setAudience("test").setExpirationTime("1h").sign(access.privateKey);
-  const staff = { headers: { "Cf-Access-Jwt-Assertion": pass } };
+  // Signs in as Cloudflare Access would, then opens the back office as a browser would.
+  const token = (email, { audience = "test", key = access.privateKey, at = Math.floor(Date.now() / 1000), hours = 24, ...more } = {}) =>
+    new SignJWT({ email, jti: crypto.randomUUID(), ...more }).setProtectedHeader({ alg: "RS256", kid: "1" }).setIssuer(mockUrl).setAudience(audience).setIssuedAt(at).setExpirationTime(at + hours * 3600).sign(key);
+  const enter = async (pass, cookies = "", agent = "Mozilla/5.0 (iPhone) Safari") => {
+    const reply = await ask("GET", "/admin/", { headers: { "Cf-Access-Jwt-Assertion": pass, Cookie: cookies, "User-Agent": agent } });
+    const set = reply.headers.getSetCookie();
+    return { status: reply.status, to: reply.headers.get("Location"), set, headers: { "Cf-Access-Jwt-Assertion": pass, Cookie: set.map((c) => c.split(";")[0]).join("; ") } };
+  };
+  const signIn = async (email, more) => {
+    const made = await enter(await token(email, more));
+    assert.equal(made.status, 200, "signing in as " + email);
+    return { headers: made.headers };
+  };
+  const staff = await signIn("coach@example.com");
   const days = async () => (await ask("GET", "/api/times")).data.days;
   const offered = (list, { day, time }) => list.some((d) => d.day === day && d.times.includes(time));
   const soonest = async () => {
@@ -242,7 +261,8 @@ try {
     else assert.equal((await ask("PUT", `/api/bookings/${data.id}/slip`, { body: picture, key: data.key })).status, 200);
     return data;
   };
-  const listed = async (id) => (await ask("GET", "/admin/api/bookings", staff)).data.bookings.find((b) => b.id === id);
+  const everyone = async () => (await ask("GET", "/admin/api/bookings", staff)).data.bookings;
+  const listed = async (id) => (await everyone()).find((b) => b.id === id);
   let a, slot;
 
   await step("pages open, with safety headers", async () => {
@@ -577,6 +597,221 @@ try {
     for (const path of ["/admin", "/admin/", "/admin/index.html", "/admin/api/bookings", `/admin/api/bookings/${a.id}/slip`]) assert.equal((await ask("GET", path)).status, 403, path);
     const wrong = await new SignJWT({}).setProtectedHeader({ alg: "RS256", kid: "1" }).setIssuer(mockUrl).setAudience("other").setExpirationTime("1h").sign(access.privateKey);
     assert.equal((await ask("GET", "/admin/api/bookings", { headers: { "Cf-Access-Jwt-Assertion": wrong } })).status, 403);
+    const stranger = (await generateKeyPair("RS256")).privateKey;
+    const now = Math.floor(Date.now() / 1000);
+    for (const bad of [await token("coach@example.com", { key: stranger }), await token("coach@example.com", { audience: "other" }), await token("coach@example.com", { at: now - 7200, hours: 1 }), "x.y.z"]) {
+      assert.equal((await enter(bad)).status, 403, "a forged or old pass opens nothing");
+      assert.equal((await ask("GET", "/admin/api/me", { headers: { ...staff.headers, "Cf-Access-Jwt-Assertion": bad } })).status, 403, "not even with a good cookie");
+    }
+    assert.equal((await enter(await token("someone@example.com"))).status, 403, "Cloudflare let them in, but nobody invited them here");
+  });
+  // ---- Signing in and out ----
+  const api = (who, method, path, body) => ask(method, "/admin/api/" + path, { ...who, body });
+  const night = () => fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
+  await step("signing in: one pass starts one session, kept in a safe cookie", async () => {
+    const pass = await token("coach@example.com");
+    const first = await enter(pass);
+    assert.equal(first.set.length, 2);
+    for (const c of first.set) assert.match(c, /^__Host-.*Path=\/; Secure; HttpOnly; SameSite=Lax/);
+    assert.equal((await api(first, "GET", "me")).data.role, "owner");
+    assert.equal((await ask("GET", "/admin/api/me", { headers: { "Cf-Access-Jwt-Assertion": pass } })).status, 401, "the pass alone is not enough");
+    const again = await enter(pass);
+    assert.equal(again.status, 302);
+    assert.equal(again.to, "/cdn-cgi/access/logout?returnTo=" + encodeURIComponent(base + "/admin/"));
+    await api(staff, "POST", "people", { email: "other@example.com" });
+    assert.equal((await ask("GET", "/admin/api/me", { headers: { ...first.headers, "Cf-Access-Jwt-Assertion": await token("other@example.com") } })).status, 401, "a cookie works only for its own person");
+    assert.ok(!JSON.stringify(sql("SELECT * FROM sessions")).includes(first.headers.Cookie.split("__Host-desk=")[1].split(";")[0]), "the key itself is not stored");
+  });
+  await step("signing out ends the session at once, and the same pass cannot open it again", async () => {
+    const pass = await token("coach@example.com");
+    const me = await enter(pass);
+    const out = await api(me, "POST", "out");
+    assert.match(out.data.to, /^\/cdn-cgi\/access\/logout/);
+    assert.match(out.headers.getSetCookie()[0], /^__Host-desk=;.*Max-Age=0/);
+    assert.equal((await api(me, "GET", "bookings")).data.error, "ended");
+    assert.equal((await enter(pass, me.headers.Cookie)).status, 302);
+    assert.equal((await api(staff, "GET", "me")).status, 200, "the other device stays signed in");
+    assert.equal((await ask("POST", "/admin/api/out", { ...staff, origin: "https://evil.example" })).status, 403);
+  });
+  await step("30 minutes without use, or 12 hours in all, ends the session", async () => {
+    const idle = await signIn("coach@example.com");
+    const { id } = (await api(idle, "GET", "security")).data.sessions.find((s) => s.here);
+    const set = (what) => sql(`UPDATE sessions SET ${what} WHERE id='${id}'`);
+    set(`seen=${Date.now() - 29 * 60e3}`);
+    const { left } = (await api(idle, "GET", "me")).data;
+    assert.ok(left > 50e3 && left <= 60e3, "looking at the clock is not use: " + left);
+    assert.ok((await api(idle, "GET", "me")).data.left <= left);
+    await api(idle, "POST", "still");
+    assert.ok((await api(idle, "GET", "me")).data.left > 29 * 60e3, "staying signed in");
+    set(`seen=${Date.now() - 31 * 60e3}`);
+    assert.equal((await api(idle, "GET", "bookings")).status, 401);
+    assert.equal((await api(idle, "POST", "still")).status, 401, "it cannot be woken again");
+    set(`seen=${Date.now()}, ends=${Date.now() - 1}`);
+    assert.equal((await api(idle, "GET", "bookings")).status, 401);
+  });
+  await step("one device can be signed out from another, and all of them at once", async () => {
+    assert.equal((await enter(await token("boss@example.com"))).status, 403, "not invited yet");
+    assert.equal((await api(staff, "POST", "people", { email: "Boss@example.com" })).status, 200);
+    const [one, two, three] = [await signIn("boss@example.com"), await signIn("boss@example.com"), await signIn("boss@example.com")];
+    const list = async (who) => (await api(who, "GET", "security")).data.sessions;
+    const mine = (await list(two)).find((s) => s.here).id;
+    assert.equal((await api(staff, "DELETE", "sessions/" + mine)).status, 404, "only one's own devices");
+    assert.equal((await api(one, "DELETE", "sessions/" + mine)).status, 200);
+    assert.equal((await api(two, "GET", "me")).status, 401);
+    assert.equal((await list(one)).length, 2);
+    const waiting = await token("boss@example.com"); // signed in at Cloudflare, but this page was never opened
+    await new Promise((r) => setTimeout(r, 1100));
+    assert.equal((await api(one, "POST", "out-everywhere")).status, 200);
+    for (const who of [one, three]) assert.equal((await api(who, "GET", "me")).status, 401);
+    assert.equal((await enter(waiting)).status, 302, "an earlier sign-in no longer opens the door");
+    assert.equal((await api(staff, "GET", "me")).status, 200, "other people stay");
+    await new Promise((r) => setTimeout(r, 1100));
+    const back = await signIn("boss@example.com");
+    assert.equal((await api(staff, "DELETE", "people", { email: "boss@example.com" })).status, 200);
+    assert.equal((await api(back, "GET", "me")).status, 403);
+    assert.equal((await enter(await token("boss@example.com"))).status, 403);
+    assert.equal((await api(staff, "DELETE", "people", { email: "coach@example.com" })).data.error, "always");
+  });
+  await step("who may do what: a visitor nothing, a manager all but the coach's own matters", async () => {
+    await api(staff, "POST", "people", { email: "manager@example.com" });
+    const manager = await signIn("manager@example.com");
+    const { id } = (await api(staff, "GET", "bookings")).data.bookings[0];
+    sql(`UPDATE bookings SET message='ข้อความลับ' WHERE id='${id}'`);
+    const open = [["GET", "me"], ["GET", "security"], ["GET", "calendar"], ["GET", "times"], ["GET", "visits?days=30"], ["GET", "bookings"], ["GET", `bookings/${id}/copy`]];
+    const change = [["POST", "still"], ["POST", "out"], ["POST", "out-everywhere"], ["POST", "calendar/hours"], ["POST", "calendar/slot"], ["POST", "calendar/off"], ["DELETE", "calendar/off/" + id], ["DELETE", "sessions/" + id], ["POST", "bookings"], ...["", "/time", "/refund", "/paid"].map((x) => ["POST", `bookings/${id}${x}`]), ["DELETE", "bookings/" + id]];
+    const own = [["GET", `bookings/${id}/message`], ["POST", "people"], ["DELETE", "people"]];
+    for (const [method, path] of [...open, ...change, ...own]) {
+      const body = method === "GET" ? undefined : {};
+      assert.equal((await api({}, method, path, body)).status, 403, `${method} ${path} without a pass`);
+      assert.equal((await api({ headers: { "Cf-Access-Jwt-Assertion": manager.headers["Cf-Access-Jwt-Assertion"] } }, method, path, body)).status, 401, `${method} ${path} without a session`);
+    }
+    for (const [method, path] of open) {
+      const reply = await api(manager, method, path);
+      assert.equal(reply.status, 200, path);
+      const text = reply.data instanceof ArrayBuffer ? new TextDecoder().decode(reply.data) : JSON.stringify(reply.data);
+      assert.ok(!text.includes("ข้อความลับ"), path + " does not show what the client wrote");
+    }
+    for (const [method, path] of own) assert.equal((await api(manager, method, path, method === "GET" ? undefined : { email: "manager@example.com" })).data.error, "owner-only", path);
+    assert.ok((await api(manager, "GET", "bookings")).data.bookings.every((b) => !("said" in b)));
+    // The coach sees that there is a message, and each look is written down.
+    const seen = (await api(staff, "GET", "bookings")).data;
+    assert.ok(seen.bookings.find((b) => b.id === id).said && !JSON.stringify(seen).includes("ข้อความลับ"));
+    assert.equal((await api(staff, "GET", `bookings/${id}/message`)).data.message, "ข้อความลับ");
+    const { activity } = (await api(staff, "GET", "security")).data;
+    assert.deepEqual([activity[0].what, activity[0].booking, activity[0].who], ["message", id, "coach@example.com"]);
+    assert.ok(!JSON.stringify(activity).includes("ข้อความลับ"));
+    assert.ok(activity.some((x) => x.what === "copy" && x.who === "manager@example.com"));
+    assert.ok(activity.some((x) => x.what === "refused" && x.who === "someone@example.com"));
+    assert.match(new TextDecoder().decode((await api(staff, "GET", `bookings/${id}/copy`)).data), /ข้อความลับ/, "the client's own copy is complete");
+    for (const change of ["UPDATE activity SET who='nobody'", "DELETE FROM activity"]) assert.throws(() => sql(change), /the record cannot be/);
+  });
+  // ---- The coach's calendar ----
+  await step("closed times are never offered to clients or accepted, and opened ones are", async () => {
+    const [day] = await days();
+    const want = { day: day.day, time: day.times[0] };
+    const slot = (time, open) => api(staff, "POST", "calendar/slot", { day: want.day, time, open });
+    assert.equal((await slot(want.time, false)).status, 200);
+    assert.ok(!offered(await days(), want));
+    assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...want } })).data.error, "taken");
+    const state = async (time) => (await api(staff, "GET", "calendar")).data.days.find((d) => d.day === want.day).times.find((x) => x.time === time)?.state;
+    assert.equal(await state(want.time), "closed");
+    assert.equal((await slot(want.time, true)).status, 200);
+    assert.ok(offered(await days(), want));
+    assert.equal(await state(want.time), "open");
+    assert.equal((await slot("11:00", true)).data.error, "too-close");
+    // A whole day off, then one time opened in it by hand.
+    const off = await api(staff, "POST", "calendar/off", { first: want.day, last: want.day, note: "พัก" });
+    assert.equal(off.status, 200);
+    assert.ok(!(await days()).some((d) => d.day === want.day));
+    await slot("12:00", true);
+    const booked = (await everyone()).filter((b) => b.day === want.day && b.status !== "cancelled");
+    if (!booked.length) assert.deepEqual((await days()).find((d) => d.day === want.day).times, ["12:00"]);
+    await slot("12:00", false);
+    const { data } = await api(staff, "GET", "calendar");
+    assert.equal((await api(staff, "DELETE", "calendar/off/" + data.off[0].id)).status, 200);
+    assert.ok(offered(await days(), want));
+    // Other usual hours.
+    const hours = { openDays: data.openDays, times: data.times };
+    assert.equal((await api(staff, "POST", "calendar/hours", { ...hours, times: ["10:00", "11:00"] })).data.error, "too-close");
+    assert.equal((await api(staff, "POST", "calendar/hours", { ...hours, times: [] })).data.error, "times");
+    assert.equal((await api(staff, "POST", "calendar/hours", { openDays: [], times: hours.times })).status, 200);
+    assert.deepEqual(await days(), []);
+    assert.equal((await api(staff, "POST", "calendar/hours", hours)).status, 200);
+    assert.ok(offered(await days(), want));
+  });
+  // ---- Bookings added by hand ----
+  const byHand = (body) => api(staff, "POST", "bookings", { first: "เพิ่ม", last: "เอง", phone: "0899999999", email: "", lang: "th", consent: true, paid: site.price * 100, attempt: crypto.randomUUID(), ...body });
+  await step("a booking added by hand is firm at once and never lands on a taken time", async () => {
+    const want = await soonest();
+    const attempt = crypto.randomUUID();
+    assert.equal((await byHand({ ...want, consent: false })).data.error, "consent");
+    assert.equal((await byHand({ ...want, paid: -1 })).data.error, "amount");
+    const [one, two] = await Promise.all([byHand({ ...want, attempt }), ask("POST", "/api/bookings", { body: { ...other(), ...want } })]);
+    assert.deepEqual([one.status, two.status].sort(), [201, 409], "the coach and a client at the same moment");
+    const next = one.status === 201 ? want : await soonest();
+    if (one.status !== 201) assert.equal((await byHand({ ...next, attempt })).status, 201);
+    assert.equal((await byHand({ ...next, attempt })).status, 200, "pressing twice makes one booking");
+    const row = await listed(attempt);
+    assert.deepEqual([row.status, row.day, row.time, row.paid, row.owed, row.payments.map((p) => p.method)], ["confirmed", next.day, next.time, site.price * 100, 0, ["transfer"]]);
+    assert.equal(eventOf(attempt).status, "confirmed");
+    assert.ok(!offered(await days(), next));
+    assert.equal((await byHand({ ...next, attempt: crypto.randomUUID() })).data.error, "taken");
+    // Giving a transfer back is written down only. Nothing is asked of Stripe.
+    const before = bank.refunds.size;
+    const back = await api(staff, "POST", `bookings/${attempt}/refund`, { amount: 500000, attempt: crypto.randomUUID(), cancel: true });
+    assert.deepEqual([back.data.states, bank.refunds.size], [["succeeded"], before]);
+    assert.equal((await listed(attempt)).left, site.price * 100 - 500000);
+  });
+  if (byStripe) await step("someone added by hand can pay online, by transfer, or some of each", async () => {
+    const want = await soonest();
+    assert.equal((await byHand({ ...want, paid: 0 })).data.error, "email");
+    const { data } = await byHand({ ...want, paid: 0, email: "hand@example.com" });
+    let row = await listed(data.id);
+    assert.deepEqual([row.paid, row.owed], [0, site.price * 100]);
+    const key = row.link.split(".").at(-1);
+    const bill = (method, part = "") => ask(method, `/api/bills/${data.id}${part}`, { key });
+    assert.deepEqual([(await bill("GET")).status, (await bill("GET")).data.owed], [200, site.price * 100]);
+    const first = pageOf((await bill("POST", "/pay")).data.url);
+    assert.equal(first.amount_total, site.price * 100);
+    const attempt = crypto.randomUUID();
+    const got = (amount, n = attempt) => api(staff, "POST", `bookings/${data.id}/paid`, { amount, attempt: n });
+    assert.equal((await got(site.price * 100 + 1)).data.error, "amount");
+    assert.equal((await got(500000)).status, 200);
+    assert.equal(first.status, "expired", "the page for the whole price closes");
+    assert.equal((await got(500000)).status, 200);
+    assert.equal((await listed(data.id)).paid, 500000, "pressing twice counts once");
+    const second = pageOf((await bill("POST", "/pay")).data.url);
+    assert.equal(second.amount_total, site.price * 100 - 500000);
+    payOn((await bill("POST", "/pay")).data.url, "card");
+    assert.equal((await got(100000, crypto.randomUUID())).data.error, "just-paid", "not while the client has just paid online");
+    row = await listed(data.id);
+    assert.deepEqual([row.paid, row.owed], [site.price * 100, 0]);
+    const { payments } = (await bill("GET")).data;
+    assert.equal(payments.length, 2);
+    assert.equal(payments.filter((p) => p.receipt).length, 1, "a transfer has no bill from Stripe");
+    // One refund over both kinds.
+    const back = await api(staff, "POST", `bookings/${data.id}/refund`, { amount: site.price * 100, attempt: crypto.randomUUID(), cancel: true });
+    assert.deepEqual(back.data.states.sort(), ["pending", "succeeded"]);
+    assert.equal((await listed(data.id)).left, 0);
+  });
+  if (byStripe) await step("a client who registered online and then paid by transfer gets the appointment", async () => {
+    const [b, want] = await enrol();
+    const page = pageOf((await pay(b)).data.url);
+    assert.equal((await api(staff, "POST", `bookings/${b.id}/paid`, { amount: site.price * 100, attempt: crypto.randomUUID() })).status, 200);
+    assert.equal(page.status, "expired");
+    const row = await listed(b.id);
+    assert.deepEqual([row.status, row.day, row.time, row.owed], ["confirmed", want.day, want.time, 0]);
+  });
+  await step("what a client wrote is erased 30 days after the session, and the booking stays", async () => {
+    const [soon, old] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [soon, old]) assert.equal((await byHand({ ...(await soonest()), attempt: id })).status, 201);
+    const ago = (n) => new Date(Date.now() + 7 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
+    sql(`UPDATE bookings SET message='ลับ', day='${ago(site.keep.messageDays - 1)}' WHERE id='${soon}'; `);
+    sql(`UPDATE bookings SET message='ลับ', day='${ago(site.keep.messageDays + 1)}' WHERE id='${old}'`);
+    await night();
+    assert.equal(sql(`SELECT message FROM bookings WHERE id='${old}'`)[0].message, "");
+    assert.equal(sql(`SELECT message FROM bookings WHERE id='${soon}'`)[0].message, "ลับ");
+    assert.ok(await listed(old));
   });
   if (!byStripe) await step("the coach sees the slip and confirms, and the event turns firm", async () => {
     const list = (await ask("GET", "/admin/api/bookings", staff)).data;
@@ -632,7 +867,6 @@ try {
   });
   await step("old records are erased at night", async () => {
     const p = await ready();
-    const night = () => fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
     const ago = (n) => new Date(Date.now() - n * 864e5).toISOString();
     sql(`UPDATE bookings SET created_at='${ago(site.keep.unfinishedDays + 5)}'`);
     const [unpaid] = await enrol();

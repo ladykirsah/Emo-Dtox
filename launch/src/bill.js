@@ -50,6 +50,11 @@
     $("billRest").hidden = !bill.owed;
     if (bill.owed) {
       $("billOwes").textContent = baht(bill.owed);
+      if (!bill.payments.length) {
+        // The coach made this booking, and nothing has been paid yet.
+        $("billRest").firstElementChild.textContent = say("ยอดที่ต้องจ่าย", "To pay");
+        $("billPay").textContent = say("จ่ายเงิน", "Pay");
+      }
       $("billDue").textContent = !bill.due ? "" : bill.due > Date.now() ? say("จ่ายภายใน", "Pay by ") + clock(bill.due) : say("เลยกำหนดแล้ว จ่ายตอนนี้ได้ หรือติดต่อเรา", "This is overdue. Pay now, or contact us.");
     }
     $("billBox").hidden = false;

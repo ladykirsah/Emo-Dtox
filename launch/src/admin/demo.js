@@ -1,34 +1,184 @@
-// Sample people for the preview. None of them are real.
+// The preview's pretend server. Every person here is made up, and nothing leaves the page.
 {
   const day = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
-  const person = (id, status, first, more) => ({ id, status, first, last: "ตัวอย่าง", phone: "0800000000", email: "sample@example.com", message: "", lang: "th", slip: 0, total: 1590000, paid: 1590000, left: 1590000, owed: 0, due: null, link: "https://example.com/bill#sample", payments: [{ amount: 1590000, method: "promptpay" }], refunds: [], day: null, time: null, in_calendar: 1, ...more });
-  const bookings = [
-    person("1", "confirmed", "มะลิ", { day: day(3), time: "10:00", message: "สะดวกคุยทางโทรศัพท์ช่วงเย็น" }),
-    person("2", "confirmed", "Sam", { day: day(8), time: "10:00", lang: "en", payments: [{ amount: 1590000, method: "card" }] }),
-    person("9", "confirmed", "ดาว", { day: day(6), time: "13:30", paid: 500000, left: 500000, owed: 1090000, due: Date.parse(day(5) + "T13:30:00+07:00"), payments: [{ amount: 500000, method: "promptpay" }] }),
-    person("10", "confirmed", "น้ำ", { day: day(7), time: "17:00", payments: [{ amount: 500000, method: "promptpay" }, { amount: 1090000, method: "promptpay" }] }),
-    person("3", "paid", "ใบบัว"),
-    person("4", "started", "ตะวัน", { paid: 0, left: 0, link: null, payments: [], wants: { day: day(5), time: "17:00" }, held: true }),
-    person("8", "started", "ปลา", { paid: 0, left: 0, link: null, payments: [], wants: { day: day(2), time: "13:30" }, held: false }),
-    person("5", "cancelled", "ฟ้า", { day: day(4), time: "13:30", left: 0, refunds: [{ amount: 1590000, state: "requires_action", answer_by: day(40) }] }),
-    person("6", "cancelled", "ต้น", { day: day(2), time: "17:00", left: 0, payments: [{ amount: 1590000, method: "card" }], refunds: [{ amount: 1590000, state: "succeeded" }] }),
-    person("7", "cancelled", "ฝน", { day: day(1), time: "10:00", refunds: [{ amount: 1590000, state: "failed", reason: "unknown" }] }),
-  ];
-  globalThis.demoCall = async (method, path, data) => {
-    const i = bookings.findIndex((b) => path.split("/")[1] === b.id);
-    if (method === "DELETE") bookings.splice(i, 1);
-    const b = bookings[i];
-    if (path.endsWith("/time")) Object.assign(b, data, { status: "confirmed" });
-    else if (path.endsWith("/refund")) {
-      if (!(data.amount >= 100 && data.amount <= b.left)) throw new Error("amount");
-      b.refunds.push({ amount: data.amount, state: b.payments[0].method === "promptpay" ? "requires_action" : "pending", answer_by: day(45) });
-      b.left -= data.amount;
-      if (data.cancel) Object.assign(b, { status: "cancelled", owed: 0 });
-    } else if (method === "POST") Object.assign(b, { status: data.status, owed: data.status === "cancelled" ? 0 : b.owed });
-    return method === "GET" ? { bookings: structuredClone(bookings), calendar: true, payment: "stripe" } : { ok: true, calendar: true };
+  const at = (d, time) => Date.parse(`${d}T${time}:00+07:00`);
+  const PRICE = 1590000;
+  const uuid = () => crypto.randomUUID();
+  const pay = (amount, method = "promptpay") => ({ id: uuid(), amount, method });
+  // Sundays are closed, so the sample appointments avoid them.
+  const open = (n) => (new Date(day(n) + "T00:00:00Z").getUTCDay() === 0 ? open(n + 1) : n);
+  const person = (first, status, n, time, more = {}) => {
+    const paid = more.payments ?? [pay(PRICE)];
+    return { id: uuid(), status, first, last: "ตัวอย่าง", phone: "0800000000", email: "sample@example.com", message: "", lang: "th", slip: 0, total: PRICE, by_hand: 0, payments: paid, refunds: [], day: n === null ? null : day(open(n)), time, in_calendar: 1, created_at: new Date(Date.now() - 5 * 864e5).toISOString(), ...more };
   };
-  globalThis.demoTimes = async () => ({ days: [5, 6, 7, 9].map((n) => ({ day: day(n), times: ["10:00", "13:30", "17:00"].slice(n % 2) })) });
-  globalThis.confirm = () => true; // the preview frame cannot show browser questions
+  const bookings = [
+    person("มะลิ", "confirmed", 1, "10:00", { message: "สะดวกคุยทางโทรศัพท์ช่วงเย็น" }),
+    person("ดาว", "confirmed", 2, "13:30", { payments: [pay(500000)] }),
+    person("Sam", "confirmed", 4, "10:00", { last: "Sample", lang: "en", payments: [pay(PRICE, "card")] }),
+    person("น้ำ", "confirmed", 5, "17:00", { payments: [pay(500000), pay(1090000, "transfer")], by_hand: 1 }),
+    person("ใบบัว", "paid", null, null),
+    person("ตะวัน", "started", null, null, { payments: [], wants: { day: day(open(3)), time: "17:00" }, held: true }),
+    person("ปลา", "started", null, null, { payments: [], wants: { day: day(open(2)), time: "10:00" }, held: false }),
+    person("ฟ้า", "cancelled", 6, "13:30", { refunds: [{ amount: PRICE, state: "requires_action", answer_by: day(40) }] }),
+    person("ฝน", "cancelled", 7, "10:00", { refunds: [{ amount: PRICE, state: "failed", reason: "unknown" }] }),
+    person("แพร", "confirmed", null, null, { day: day(-6), time: "13:30" }),
+  ];
+  const sum = (list) => list.reduce((n, x) => n + x.amount, 0);
+  const shown = ({ message, ...b }) => {
+    const paid = sum(b.payments);
+    const owed = b.status === "confirmed" ? b.total - paid : 0;
+    return { ...b, said: message ? 1 : 0, paid, owed, left: paid - sum(b.refunds.filter((r) => r.state !== "failed")), due: owed && b.day ? at(b.day, b.time) - 864e5 : null, link: paid || b.by_hand ? "https://example.com/bill#sample" : null };
+  };
+
+  const me = { email: "coach@example.com", role: "owner" };
+  const hours = { openDays: [1, 2, 3, 4, 5, 6], times: ["10:00", "13:30", "17:00"] };
+  let off = [{ id: uuid(), first: day(12), last: day(14), note: "พักผ่อน" }];
+  let slots = [];
+  let sessions = [
+    { id: uuid(), name: "iPhone, Safari", place: "Bangkok, TH", seen: Date.now(), here: true },
+    { id: uuid(), name: "Mac, Chrome", place: "Bangkok, TH", seen: Date.now() - 12 * 60e3, here: false },
+  ];
+  const people = [{ email: me.email, role: "owner", always: true }, { email: "manager@example.com", role: "manager" }];
+  const activity = [];
+  const log = (what, detail = null, b = null, who = me.email, ago = 0) => activity.unshift({ at: new Date(Date.now() - ago).toISOString(), who, what, detail, booking: b?.id ?? null, first: b?.first ?? null, last: b?.last ?? null });
+  log("in-new", "Mac, Chrome, Bangkok, TH", null, "manager@example.com", 27 * 3600e3);
+  log("move", null, bookings[2], "manager@example.com", 26 * 3600e3);
+  log("message", null, bookings[0], me.email, 5 * 3600e3);
+  log("in", "iPhone, Safari, Bangkok, TH", null, me.email, 60e3);
+
+  const minutes = (x) => +x.slice(0, 2) * 60 + +x.slice(3);
+  const near = (a, b) => Math.abs(minutes(a) - minutes(b)) < 210;
+  const booked = (d) => bookings.filter((b) => b.day === d && b.status !== "cancelled").concat(bookings.filter((b) => b.held && b.wants.day === d).map((b) => ({ ...b, ...b.wants })));
+  const planned = (d) => {
+    const works = hours.openDays.includes(new Date(d + "T00:00:00Z").getUTCDay()) && !off.some((o) => o.first <= d && d <= o.last);
+    const set = new Set(works ? hours.times : []);
+    for (const s of slots) if (s.day === d) s.open ? set.add(s.time) : set.delete(s.time);
+    return [...set].sort();
+  };
+  const free = (d, me_) => planned(d).filter((x) => at(d, x) > Date.now() && !booked(d).some((b) => b.id !== me_ && near(b.time, x)));
+  const plan = () => ({
+    ...hours, off, length: 180, gap: 30, clients: { notice: 1, ahead: 30 }, google: true,
+    days: Array.from({ length: 61 }, (_, n) => {
+      const d = day(n);
+      const who = booked(d);
+      const all = [...new Set([...hours.times, ...planned(d), ...slots.filter((s) => s.day === d).map((s) => s.time), ...who.map((b) => b.time)])].sort();
+      return {
+        day: d,
+        off: off.find((o) => o.first <= d && d <= o.last)?.id ?? null,
+        times: all.map((time) => {
+          const b = who.find((x) => x.time === time);
+          if (b) return { time, state: b.held ? "held" : "booked", booking: b.id, first: b.first, last: b.last };
+          return { time, state: at(d, time) <= Date.now() ? "past" : free(d).includes(time) ? "open" : planned(d).includes(time) ? "busy" : "closed" };
+        }),
+      };
+    }),
+  });
+  const stop = (reason) => {
+    throw new Error(reason);
+  };
+
+  const answers = {
+    "GET me": () => ({ ...me, left: 30 * 60e3, longest: 12 * 3600e3 }),
+    "POST still": () => ({}),
+    "POST out": () => ({}),
+    "POST out-everywhere": () => ({}),
+    "GET security": () => ({ sessions, people, activity }),
+    "GET bookings": () => ({ bookings: bookings.map(shown), role: me.role, calendar: true, payment: "stripe", price: PRICE, keep: 30 }),
+    "GET calendar": plan,
+    "GET times": () => ({ days: Array.from({ length: 61 }, (_, n) => ({ day: day(n), times: free(day(n)) })).filter((d) => d.times.length) }),
+    "POST calendar/hours": (data) => {
+      const times = [...data.times].sort();
+      if (!times.length) stop("times");
+      if (times.some((x, i) => i && near(x, times[i - 1]))) stop("too-close");
+      Object.assign(hours, { openDays: data.openDays, times });
+      log("hours", JSON.stringify(hours));
+    },
+    "POST calendar/slot": ({ day: d, time, open: on }) => {
+      if (on && [...planned(d), ...booked(d).map((b) => b.time)].some((x) => x !== time && near(x, time))) stop("too-close");
+      slots = slots.filter((s) => s.day !== d || s.time !== time).concat({ day: d, time, open: on });
+      log(on ? "slot-open" : "slot-close", `${d} ${time}`);
+    },
+    "POST calendar/off": ({ first, last, note }) => {
+      if (!first || !last || last < first) stop("days");
+      off = [...off, { id: uuid(), first, last, note }].sort((a, b) => a.first.localeCompare(b.first));
+      log("off", `${first} ${last}`);
+      return { booked: bookings.filter((b) => b.day >= first && b.day <= last && b.status !== "cancelled").length };
+    },
+    "POST people": ({ email }) => {
+      if (!/^\S+@\S+\.\S+$/.test(email)) stop("email");
+      people.push({ email, role: "manager" });
+      log("person-add", email);
+    },
+    "DELETE people": ({ email }) => {
+      people.splice(people.findIndex((p) => p.email === email), 1);
+      log("person-remove", email);
+    },
+    "POST bookings": (d) => {
+      if (!d.first.trim()) stop("first");
+      if (!d.last.trim()) stop("last");
+      if (!/^0\d{8,9}$/.test(d.phone.replace(/[\s-]/g, ""))) stop("phone");
+      if (d.email ? !/^\S+@\S+\.\S+$/.test(d.email) : d.paid < PRICE) stop("email");
+      if (!d.consent) stop("consent");
+      if (!(d.paid >= 0 && d.paid <= PRICE)) stop("amount");
+      if (!free(d.day).includes(d.time)) stop("taken");
+      const b = person(d.first, "confirmed", null, null, { id: d.attempt, last: d.last, phone: d.phone, email: d.email, lang: d.lang, day: d.day, time: d.time, by_hand: 1, created_at: new Date().toISOString(), payments: d.paid ? [pay(d.paid, "transfer")] : [] });
+      bookings.push(b);
+      log("add", `${d.day} ${d.time}`, b);
+      return { id: b.id };
+    },
+  };
+  const one = {
+    "GET copy": (b) => (log("copy", null, b), new Blob([`ตัวอย่างไฟล์ข้อมูล / Sample\r\n${b.first} ${b.last}\r\n${b.phone}\r\n${b.email}`], { type: "text/plain" })),
+    "GET message": (b) => (log("message", null, b), { message: b.message }),
+    "POST ": (b, { status }) => (Object.assign(b, { status }), log(status === "cancelled" ? "cancel" : "confirm", null, b)),
+    "POST time": (b, { day: d, time }) => {
+      if (!free(d, b.id).includes(time)) stop("taken");
+      Object.assign(b, { day: d, time, status: "confirmed" });
+      log("move", `${d} ${time}`, b);
+    },
+    "POST paid": (b, { amount }) => {
+      if (!(amount >= 100 && amount <= b.total - sum(b.payments))) stop("amount");
+      b.payments.push(pay(amount, "transfer"));
+      if (b.status === "started") Object.assign(b, { status: free(b.wants.day, b.id).includes(b.wants.time) ? "confirmed" : "paid", held: false, by_hand: 1 });
+      if (b.wants && b.status === "confirmed") Object.assign(b, b.wants, { wants: undefined });
+      log("paid", String(amount), b);
+    },
+    "POST refund": (b, { amount, cancel }) => {
+      if (!(amount >= 100 && amount <= shown(b).left)) stop("amount");
+      const { method } = b.payments.at(-1);
+      b.refunds.push({ amount, state: method === "transfer" ? "succeeded" : method === "promptpay" ? "requires_action" : "pending", answer_by: day(45) });
+      log("refund", String(amount), b);
+      if (cancel) b.status = "cancelled";
+    },
+    "DELETE ": (b) => {
+      if (b.refunds.some((r) => ["requires_action", "pending"].includes(r.state))) stop("refunding");
+      bookings.splice(bookings.indexOf(b), 1);
+      for (const a of activity) if (a.booking === b.id) a.first = a.last = null;
+      log("erase", null, { id: b.id });
+    },
+  };
+  globalThis.demoCall = async (method, path, data) => {
+    const [what, id, part = ""] = path.split("/");
+    let answer;
+    if (what === "bookings" && id) answer = one[`${method} ${part}`](bookings.find((b) => b.id === id), data);
+    else if (what === "sessions") {
+      log("out-device", sessions.find((s) => s.id === id).name);
+      sessions = sessions.filter((s) => s.id !== id);
+    } else if (what === "calendar" && method === "DELETE") {
+      off = off.filter((o) => o.id !== part);
+      log("off-end");
+    } else answer = answers[`${method} ${path}`](data);
+    return structuredClone(answer ?? { ok: true, calendar: true });
+  };
+
+  // Where signing out leads. The real one goes to Cloudflare's own sign-in page.
+  globalThis.demoDoor = () => {
+    const { el, t } = desk;
+    if (desk.$("sheet").open) desk.$("sheet").close();
+    const back = el("button", { type: "button", className: "btn", textContent: t("เข้าอีกครั้ง (ตัวอย่าง)", "Come back in (preview)") });
+    back.onclick = () => location.reload();
+    document.body.replaceChildren(el("main", { className: "door" }, el("h1", { textContent: t("ออกจากระบบแล้ว", "You are signed out") }), el("p", { textContent: t("ของจริงจะขึ้นหน้าเข้าสู่ระบบของ Cloudflare: ใส่อีเมล รับรหัสหนึ่งครั้ง แล้วยืนยันด้วยใบหน้า ลายนิ้วมือ หรือแอป", "The real one shows Cloudflare's sign-in page: your email, a code that works once, then your face, fingerprint or an app.") }), back));
+  };
+  addEventListener("DOMContentLoaded", () => document.body.append(Object.assign(document.createElement("span"), { className: "sample", textContent: "ตัวอย่าง Sample" })));
   globalThis.demoReceipt = (b, i) => `../bill-sample${b.payments[0].amount === b.total ? "" : i ? "-balance" : "-deposit"}.html`;
-  globalThis.demoSlip = () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"><rect width="480" height="640" fill="#f1e4d5"/><text x="240" y="320" text-anchor="middle" font-size="32" fill="#3b1a31">ตัวอย่างสลิป</text></svg>');
 }

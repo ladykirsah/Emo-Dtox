@@ -14,10 +14,20 @@ Use an account that belongs to the coach or to the site's owner. The free plan i
 3. Add the domain to the account. In `wrangler.jsonc`, fill in `routes`, and set `workers_dev` to false.
 
 ## 3. The coach's sign-in for /admin
-Until this is done, nobody can open the booking list.
-1. In Cloudflare, open Zero Trust, then Access controls, then Applications. Add a self-hosted application for the domain with the path `admin`.
-2. Allow only the coach's email address, with a one-time code by email.
-3. Copy the team address into `TEAM_DOMAIN` and the application's AUD tag (under Additional settings) into `POLICY_AUD` in `wrangler.jsonc`.
+Until this is done, nobody can open the back office. Cloudflare Access asks who is there. The site then keeps its own sessions behind it, so signing out, "sign out everywhere" and the time limits work.
+1. In Cloudflare, open Zero Trust. Under Integrations, then Identity providers, add One-time PIN if it is not there yet.
+2. In Access controls, then Access settings, set the global session to 15 minutes. Turn on multi-factor authentication and allow biometrics, security keys and authenticator apps.
+3. In Access controls, then Applications, add a self-hosted application for the domain with the path `admin`. Set its session to 12 hours, use only One-time PIN, and require multi-factor authentication at every sign-in.
+4. Allow only the email addresses of the coach and the manager, one by one. Never use "everyone" or a whole email domain.
+5. Give the App Launcher the same policy, because people set up their face, fingerprint or authenticator there.
+6. Copy the team address into `TEAM_DOMAIN` and the application's AUD tag (under Additional settings) into `POLICY_AUD` in `wrangler.jsonc`. Put the coach's email in `OWNERS`. Several owners are separated by commas.
+7. After going live, the coach signs in, opens Security and gives the manager access there. A manager needs both: the Cloudflare policy and the Security page.
+8. The coach sets up a second device on the first day. Then test it: sign in on both, press "Sign out everywhere" on one, and check that the other one is out.
+9. Protect the Cloudflare account itself with a strong password and two-factor sign-in. Whoever holds it can reach everything stored here, and can reset a lost second step.
+
+If the multi-factor step is not in the account's plan, use Google as the identity provider in place of One-time PIN, and turn on 2-Step Verification in those Google accounts.
+
+What it does: a session ends after 30 minutes without use and always after 12 hours. The owner can do everything. A manager can do everything except read what clients wrote and give people access. The coach gets an email about a new device, a refund, a download of a client's data and a new person, once email sending (section 5) is set up. The record on the Security page cannot be changed from the site and is kept for `keep.activityDays`. What a client wrote is erased `keep.messageDays` after the session.
 
 ## 4. Google Calendar
 Until this is done, clients cannot choose a time. To open without it, set `"googleCalendar"` to false in `site.json`.

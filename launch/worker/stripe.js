@@ -69,7 +69,7 @@ export async function paymentPage(env, row, origin, amount, rest = false) {
     if (same && session.expires_at * 1000 > Date.now() + 10 * 60e3) return { state, url: session.url, closes: session.expires_at * 1000 };
     await stripe(env).checkout.sessions.expire(session.id);
   }
-  const what = rest ? ["ส่วนที่เหลือของ", "Balance for your "] : amount < row.total ? ["มัดจำ", "Deposit for your "] : ["", "Your "];
+  const what = rest && amount < row.total ? ["ส่วนที่เหลือของ", "Balance for your "] : amount < row.total ? ["มัดจำ", "Deposit for your "] : ["", "Your "];
   const back = `${origin}/${locale === "en" ? "en/" : ""}`;
   const number = "GA-" + row.id.slice(0, 8).toUpperCase(); // the same number as on the client's bill
   const expires_at = closesAt();
@@ -116,7 +116,8 @@ export async function closePage(env, row) {
 }
 
 // Stripe's links to a receipt stop working after 30 days, so ask for a new one each time.
-export async function freshReceipt(env, { id, receipt }) {
+export async function freshReceipt(env, { id, method, receipt }) {
+  if (method === "transfer") return null; // Stripe has no bill for a bank transfer
   try {
     return (await stripe(env).paymentIntents.retrieve(id, { expand: ["latest_charge"] })).latest_charge?.receipt_url ?? receipt;
   } catch (error) {
@@ -135,7 +136,9 @@ const save = (env, booking, refund, then) =>
 // One refund may cover the deposit and the rest. Stripe needs a separate request for each payment.
 export async function giveBack(env, row, parts, attempt) {
   const states = [];
-  for (const { id, method, amount } of parts) {
+  // Money that came by bank transfer never passed through Stripe. The coach sends it back, and the site writes that down.
+  const byHand = parts.filter((p) => p.method === "transfer");
+  for (const { id, method, amount } of parts.filter((p) => p.method !== "transfer")) {
     try {
       const refund = await stripe(env).refunds.create(
         {
@@ -155,6 +158,10 @@ export async function giveBack(env, row, parts, attempt) {
       error.part = states.length > 0; // some of the money is already on its way
       throw error;
     }
+  }
+  for (const { id, amount } of byHand) {
+    await save(env, row.id, { id: `hand:${attempt}:${id}`, payment_intent: id, amount, status: "succeeded", created: Date.now() / 1000 }, "NOTHING");
+    states.push("succeeded");
   }
   return states;
 }

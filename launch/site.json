@@ -44,7 +44,9 @@
   "keep": {
     "unfinishedDays": 30,
     "finishedDays": 365,
-    "visitDays": 180
+    "visitDays": 180,
+    "messageDays": 30,
+    "activityDays": 365
   },
   "tracking": { "googleAnalytics": null, "metaPixel": null },
   "legalApproved": false,

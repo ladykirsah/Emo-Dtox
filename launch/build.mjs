@@ -434,9 +434,15 @@ files.set("icon.svg", await read("icon.svg"));
 files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ไม่พบหน้านี้ | Gentle Aura</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/${css}"></head><body><main class="wrap paper-page"><h1>ไม่พบหน้านี้</h1><p>ลิงก์อาจเก่าหรือพิมพ์ไม่ครบ</p><p lang="en">We could not find this page.</p><p><a class="btn" href="/">กลับหน้าแรก</a></p></main></body></html>`);
 
 // ---- The coach's booking list ----
-const adminJs = stamp("admin/admin.js", (demo ? await read("admin/demo.js") : "") + (await read("admin/admin.js")));
-const resultsJs = stamp("admin/results.js", (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
-const staffPage = async (name, script) => (await read(`admin/${name}.html`)).replace("{{css}}", (demo ? "../" : "/") + css).replace("{{js}}", (demo ? "../" : "/") + script).replace("{{bookings}}", demo ? "index.html" : "/admin/").replace("{{visits}}", demo ? "visits.html" : "/admin/visits");
+const shell = async () => (demo ? await read("admin/demo.js") : "") + (await read("admin/shell.js"));
+const adminJs = stamp("admin/desk.js", (await shell()) + (await read("admin/desk.js")));
+const resultsJs = stamp("admin/results.js", (await shell()) + (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
+const deskCss = stamp("admin/desk.css", await read("admin/desk.css"));
+const staffPage = async (name, script) => {
+  const at = demo ? "../" : "/";
+  const words = { css: at + css, deskcss: at + deskCss, js: at + script, desk: demo ? "index.html" : "/admin/", visits: demo ? "visits.html" : "/admin/visits" };
+  return (await read(`admin/${name}.html`)).replace("{{shell}}", await read("admin/shell.html")).replace(/{{(\w+)}}/g, (_, word) => words[word]);
+};
 files.set("admin/visits.html", await staffPage("visits", resultsJs));
 files.set("admin/index.html", await staffPage("index", adminJs));
 

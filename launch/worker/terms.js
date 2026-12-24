@@ -16,7 +16,7 @@ export function ledger(row, payments, refunds, deposit) {
   const back = (id) => refunds.filter((r) => r.payment === id && !gone.includes(r.state)).reduce((sum, r) => sum + r.amount, 0);
   const each = payments.map((p) => ({ ...p, left: p.amount - back(p.id) }));
   const paid = each.reduce((sum, p) => sum + p.amount, 0);
-  const owed = paid && row.status !== "cancelled" ? Math.max(0, row.total - paid) : 0;
+  const owed = (paid || row.by_hand) && row.status !== "cancelled" ? Math.max(0, row.total - paid) : 0;
   return { payments: each, paid, left: each.reduce((sum, p) => sum + p.left, 0), owed, due: owed ? dueAt(row, deposit) : null };
 }
 
