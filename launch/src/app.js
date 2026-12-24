@@ -11,15 +11,16 @@
   // Pictures and headings arrive once, when they scroll into view.
   const arrive = new IntersectionObserver(
     (seen) => {
+      document.documentElement.dataset.moving = ""; // the head shows everything if this never happens
       for (const { target, isIntersecting } of seen) {
         if (!isIntersecting) continue;
         target.classList.add("in");
         arrive.unobserve(target);
       }
     },
-    { threshold: 0.2 },
+    { rootMargin: "0px 0px -8%" },
   );
-  for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome ul, .reviews ul, .contact")) arrive.observe(el);
+  for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome, .reviews ul, .contact")) arrive.observe(el);
 
   // Short silent films play over their picture. Visitors who want less motion or less data keep the picture.
   const plays = new IntersectionObserver((seen) => {

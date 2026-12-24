@@ -3,7 +3,7 @@
 import { bangkokDay } from "./times.js";
 
 export const STEPS = ["see:start", "step:details", "step:pay", "step:paypage", "booked"]; // in the order people go through them
-const SECTIONS = ["about", "release", "process", "who", "outcome", "coach", "reviews", "price", "faq", "start"];
+const SECTIONS = ["about", "release", "process", "who", "outcome", "coach", "reviews", "price", "start", "faq"];
 const MARKS = new Set([...SECTIONS.map((s) => "see:" + s), ...STEPS, "click:register", "click:line", "click:phone", "click:email"]);
 
 const SITES = [

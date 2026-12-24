@@ -174,7 +174,8 @@ const css = stamp("styles.css", tidy(await readFile("src/styles.css", "utf8")));
 const read = (f) => readFile("src/" + f, "utf8");
 const js = stamp("site.js", (await Promise.all([read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js")])).join("\n"));
 const visitsJs = stamp("visits.js", (demo ? "globalThis.demoVisits = async () => {}; // the preview counts nothing\n" : "") + (await read("visits.js")));
-const mark = 'document.documentElement.classList.add("js")';
+// Hides what will arrive with a movement, and shows it all if the movement has not started in three seconds.
+const mark = '{const h=document.documentElement;h.classList.add("js");setTimeout(()=>"moving"in h.dataset||h.classList.remove("js"),3000)}';
 const markHash = `'sha256-${createHash("sha256").update(mark).digest("base64")}'`;
 
 // ---- Pieces of the page that depend on site.json ----
