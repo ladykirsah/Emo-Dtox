@@ -106,6 +106,16 @@ export async function closePage(env, row) {
   return state === "open" || state === "none";
 }
 
+// Stripe's links to a receipt stop working after 30 days, so ask for a new one each time.
+export async function freshReceipt(env, row) {
+  try {
+    return (await stripe(env).paymentIntents.retrieve(row.payment, { expand: ["latest_charge"] })).latest_charge?.receipt_url ?? row.receipt;
+  } catch (error) {
+    console.error(JSON.stringify({ message: "receipt link not renewed", id: row.id, error: error.code ?? String(error) }));
+    return row.receipt;
+  }
+}
+
 // ---- Refunds ----
 const gone = ["failed", "canceled"];
 export const pendingRefund = (refunds) => refunds.some(({ state }) => !gone.includes(state) && state !== "succeeded");

@@ -393,8 +393,13 @@ details p{padding-bottom:1.25rem}
 .chosen{margin:0 0 1.5rem;padding:.8rem 1.1rem;border-left:2px solid var(--gold);background:var(--sand);line-height:1.6}
 .chosen b{display:block;color:var(--ink);font:400 1.125rem/1.6 var(--serif)}
 .chosen small{display:block}
+.open{display:flex;flex-wrap:wrap;align-items:center;gap:.9rem 1.5rem;margin-top:1.4rem}
+.open p{flex-basis:100%;font-size:.9375rem}
+.stripe-sample>div{margin:-1.4rem -1.5rem 1.2rem;padding:1.5rem;border-radius:.5rem .5rem 0 0;background:var(--plum);text-align:center}
+.stripe-sample dl div{grid-template-columns:minmax(0,1fr) auto}
+.stripe-sample svg{width:4rem;fill:none;stroke:var(--gold);stroke-width:1.7;stroke-linejoin:round}
+.stripe-sample div>p{color:var(--cream);font:400 1.125rem/1.5 var(--serif)}
 .bill .mail{color:var(--ink);font-size:.9375rem;line-height:1.65;overflow-wrap:anywhere}
-.mail b~span{display:block}
 .mail b{font-weight:400;text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:.25em}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem;margin-bottom:1.25rem}
 .field{position:relative}

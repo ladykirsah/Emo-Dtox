@@ -232,6 +232,9 @@ const values = (lang, root) => ({
       ? bi("p", demo ? "หน้าตัวอย่าง: ยังไม่ได้เชื่อม Stripe กดแล้วจะข้ามไปขั้นต่อไปเหมือนจ่ายเงินแล้ว ไม่มีการเก็บเงิน" : "หน้าทดสอบ: ใช้บัตรทดสอบของ Stripe เท่านั้น ไม่มีการเก็บเงินจริง", demo ? "Preview: Stripe is not connected yet. The button goes on as if you had paid. No money is taken." : "Test site: use Stripe's test cards only. No real money is taken.", 'class="draft"')
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
   paidBy: byStripe ? bi("dd", "Stripe", "Stripe") : bi("dd", "QR พร้อมเพย์", "PromptPay QR"),
+  billPage: demo ? "bill.html" : "bill",
+  "billNote-th": byStripe ? "หน้านี้เป็นสรุปการจอง บิลตัวจริงจาก Stripe เปิดได้จากปุ่มด้านบน ไม่ใช่ใบกำกับภาษี" : "หน้านี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี",
+  "billNote-en": byStripe ? "This is a summary of your booking. The bill itself comes from Stripe and opens with the button above. It is not a tax invoice." : "This is a summary of your booking, not a receipt or tax invoice.",
   howToBook: byStripe ? bi("dd", "เลือกวันเวลา กรอกข้อมูล แล้วชำระเงิน นัดยืนยันทันที", "Choose a time, fill in your details, then pay. Your session is confirmed at once") : bi("dd", "เลือกวันเวลา กรอกข้อมูล ชำระเงินผ่าน QR แล้วรอการยืนยัน", "Choose a time, fill in your details, pay by QR code, then wait for us to confirm"),
   afterRegister: byStripe
     ? bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินด้วยพร้อมเพย์หรือบัตร เมื่อจ่ายแล้วนัดของคุณยืนยันทันที และได้รับใบเสร็จทางอีเมล", "We hold the time you chose for 30 minutes while you pay by PromptPay or card. Once you have paid, your session is confirmed at once and a receipt is emailed to you.")
@@ -348,6 +351,42 @@ ${homeLinks(bottom)}
   }
 }
 
+// ---- The private bill page ----
+if (byStripe) {
+  const billJs = stamp("bill.js", (demo ? await read("api-demo.js") : await read("api.js")) + (await read("bill.js")));
+  for (const lang of LANGS) {
+    const home_ = files.get(home[lang] + "index.html");
+    const base = demo ? (lang === "en" ? "../" : "") : "/";
+    const paper = (name, title, body, script = "") => {
+      const links = (part) => part.replace(/href="#/g, `href="${base}${home[lang]}${index}#`).replace(/<a class="lang".*?<\/a>/s, "");
+      const top = home_.slice(home_.indexOf("<header>"), home_.indexOf("</header>") + 9);
+      const page = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n${head(lang, base, { title: title + " | Gentle Aura", path: name })}\n${site.live && !demo ? '<meta name="robots" content="noindex">\n' : ""}</head>\n<body>\n${links(top)}\n<main id="main" class="wrap paper-page">\n${body}\n</main>\n${script}\n</body>\n</html>\n`;
+      files.set(`${home[lang]}${name}.html`, page);
+    };
+    const [th, en] = [(s) => (lang === "th" ? s : ""), (s) => (lang === "en" ? s : "")];
+    paper(
+      "bill",
+      th("บิลของคุณ") + en("Your bill"),
+      `<h1>${th("บิลของคุณ")}${en("Your bill")}</h1>\n<p id="billSay" role="status">${th("กำลังเปิดบิล")}${en("Opening your bill")}</p>\n<section class="bill" id="billBox" hidden><dl id="billRows"></dl><a class="btn small" id="billOpen" target="_blank" rel="noopener">${th("เปิดบิลจาก Stripe")}${en("Open the bill from Stripe")}</a></section>`,
+      `<script src="${base}${billJs}"></script>`,
+    );
+    // The preview has no Stripe, so it opens a sample.
+    if (demo) {
+      const rows = [
+        [th("เลขที่การจอง") + en("Booking no."), "GA-DEMO"],
+        [th("ชำระด้วย") + en("Paid with"), th("พร้อมเพย์") + en("PromptPay")],
+        [th("เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง") + en("Private session with Coach Kaew, about 3 hours"), price[lang]],
+        [th("ยอดที่ชำระแล้ว") + en("Amount paid"), price[lang]],
+      ];
+      paper(
+        "bill-sample",
+        th("ตัวอย่างบิล") + en("Sample bill"),
+        `<p class="draft">${th("ตัวอย่างเท่านั้น หน้าจริงเป็นของ Stripe แสดงโลโก้และสีของ Gentle Aura และมีปุ่มดาวน์โหลด PDF")}${en("A sample only. The real page is Stripe's, with Gentle Aura's logo and colours, and a button to download a PDF.")}</p>\n<section class="bill stripe-sample"><div><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 36c-10 0-15-6-16-16 6 0 10 2 12 6M24 36c10 0 15-6 16-16-6 0-10 2-12 6M24 36c-9 3-16 1-21-6 3-2 5-2 7-2M24 36c9 3 16 1 21-6-3-2-5-2-7-2"/><path fill="#33142a" d="M24 8c6 6 8 14 0 28-8-14-6-22 0-28z"/></svg><p>${th("ใบเสร็จจาก Gentle Aura")}${en("Receipt from Gentle Aura")}</p></div><dl>${rows.map(([k, v], i) => `<div${i === 3 ? ' class="total"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>`,
+      );
+    }
+  }
+}
+
 files.set("icon.svg", await read("icon.svg"));
 files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ไม่พบหน้านี้ | Gentle Aura</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/${css}"></head><body><main class="wrap paper-page"><h1>ไม่พบหน้านี้</h1><p>ลิงก์อาจเก่าหรือพิมพ์ไม่ครบ</p><p lang="en">We could not find this page.</p><p><a class="btn" href="/">กลับหน้าแรก</a></p></main></body></html>`);
 
@@ -362,7 +401,7 @@ if (!demo) {
     files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.join("\n")}\n</urlset>\n`);
   }
   const csp = `default-src 'none'; script-src 'self' ${markHash}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
-  files.set("_headers", `/*\n  Content-Security-Policy: ${csp}\n  Strict-Transport-Security: max-age=31536000\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n${["/images/*", "/films/*", "/fonts/*", "/styles-*", "/site-*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable`).join("\n")}\n/images/share.jpg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n`);
+  files.set("_headers", `/*\n  Content-Security-Policy: ${csp}\n  Strict-Transport-Security: max-age=31536000\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n${["/images/*", "/films/*", "/fonts/*", "/styles-*", "/site-*", "/bill-*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable`).join("\n")}\n/images/share.jpg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n`);
 }
 
 for (const [path, content] of files) {

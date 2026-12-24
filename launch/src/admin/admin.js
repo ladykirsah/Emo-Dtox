@@ -13,6 +13,7 @@
     if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error || "server");
     return reply.json();
   });
+  const receiptUrl = globalThis.demoReceipt ?? ((b) => `/admin/api/bookings/${b.id}/receipt`);
   const slipUrl = globalThis.demoSlip ?? ((id) => `/admin/api/bookings/${id}/slip`);
 
   // [key, name, which bookings, whether to show it even when it is empty]
@@ -144,7 +145,7 @@
       b.day && el("p", { textContent: `${b.first} ${b.last}` }),
       b.wants && el("p", { textContent: when(b.wants) + (b.held ? " กันเวลาไว้ให้ระหว่างชำระเงิน" : " หมดเวลาที่กันไว้แล้ว คนอื่นจองได้") }),
       el("p", {}, el("a", { href: "tel:" + b.phone, textContent: b.phone }), " ", el("a", { href: "mailto:" + b.email, textContent: b.email })),
-      b.stripe && el("p", { className: "money", textContent: `ชำระ ${baht(b.amount)} ผ่าน Stripe แล้ว` + (b.status === "cancelled" && !b.refunds.length ? " ยังไม่ได้คืนเงิน" : "") }, b.receipt && el("a", { href: b.receipt, target: "_blank", rel: "noopener", textContent: "ใบเสร็จ" })),
+      b.stripe && el("p", { className: "money", textContent: `ชำระ ${baht(b.amount)} ผ่าน Stripe แล้ว` + (b.status === "cancelled" && !b.refunds.length ? " ยังไม่ได้คืนเงิน" : "") }, b.receipt && el("a", { href: receiptUrl(b), target: "_blank", rel: "noopener", textContent: "เปิดบิล" })),
       ...b.refunds.map((r) => el("p", { className: "money", textContent: `คืนเงิน ${baht(r.amount)}: ${refundState(r)}` })),
       b.message && el("p", { className: "said", textContent: b.message }),
       el(

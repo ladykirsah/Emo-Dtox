@@ -8,11 +8,12 @@ const api = {
     }
     return { days };
   },
-  register: async () => ({ id: "demo", key: "demo" }),
+  register: async () => ({ id: "demo", key: "demo", bill: "demo" }),
   update: async () => ({}),
   slip: async ({ day, time }) => ({ day, time }),
-  // The preview has no payment page to open, so it goes on as if the client had paid.
-  pay: async ({ day, time }) => ({ state: "paid", day, time }),
+  // The preview has no payment page to open, so it goes on as if the client had paid, with a sample bill.
+  pay: async ({ day, time }) => ({ state: "paid", receipt: "bill-sample.html", day, time }),
   payment: async ({ day, time }) => ({ state: "paid", day, time }),
+  bill: async () => ({ status: "confirmed", day: (await api.times()).days[1].day, time: "10:00", amount: 1590000, refunds: [], receipt: "bill-sample.html" }),
   book: async (_, day, time) => ({ day, time }),
 };

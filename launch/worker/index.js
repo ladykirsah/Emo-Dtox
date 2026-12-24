@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import site from "../site.json";
 import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js";
-import { byStripe, closePage, giveBack, hear, leftOver, paymentPage, pendingRefund, readMessage, standing, suggested } from "./stripe.js";
+import { byStripe, closePage, freshReceipt, giveBack, hear, leftOver, paymentPage, pendingRefund, readMessage, standing, suggested } from "./stripe.js";
 import { bangkokDay, openTimes } from "./times.js";
 
 const SLIP_LIMIT = 8 * 1024 * 1024;
@@ -46,11 +46,11 @@ function details(data) {
   return d;
 }
 
-// A client can only touch the booking whose key their browser was given.
-async function own(request, env, id) {
+// A client can only touch the booking whose key their browser was given. The key in a bill link only shows the bill.
+async function own(request, env, id, lock = "key_hash") {
   const row = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first();
   const given = await hash(request.headers.get("X-Booking-Key") ?? "");
-  const same = row && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(row.key_hash));
+  const same = row?.[lock] && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(row[lock]));
   if (!same) throw new Refused(404, "not-found");
   return row;
 }
@@ -160,21 +160,31 @@ async function client(request, env, ctx, path) {
 
   if (method === "POST" && path === "/api/bookings") {
     const data = await body(request);
-    if (data.website) return json({ id: crypto.randomUUID(), key: "x" }); // a hidden field only bots fill in
+    if (data.website) return json({ id: crypto.randomUUID(), key: "x", bill: "x" }); // a hidden field only bots fill in
     const d = details(data);
     const id = crypto.randomUUID();
     const key = crypto.randomUUID() + crypto.randomUUID();
+    const bill = crypto.randomUUID() + crypto.randomUUID();
     const now = new Date().toISOString();
     if (!offers(await free(env, d), data.day, data.time)) throw new Refused(409, "taken");
     await claim(
       env,
       { ...d, id },
-      env.DB.prepare("INSERT INTO bookings (id, key_hash, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
-        id, await hash(key), d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
+      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_hash, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+        id, await hash(key), await hash(bill), d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
       ),
     );
     log("registered", { id });
-    return json({ id, key }, 201);
+    return json({ id, key, bill }, 201);
+  }
+
+  // The private bill page. It shows no name or contact details, in case the link is passed on.
+  const [, billOf] = path.match(/^\/api\/bills\/([\w-]{36})$/) ?? [];
+  if (method === "GET" && billOf) {
+    const row = await own(request, env, billOf, "bill_hash");
+    if (!row.payment) throw new Refused(404, "not-found");
+    const refunds = (await refundsOf(env, row.id)).map(({ amount, state }) => ({ amount, state }));
+    return json({ status: row.status, day: row.day, time: row.time, amount: row.amount, refunds, receipt: await freshReceipt(env, row) });
   }
 
   const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|pay|time))?$/) ?? [];
@@ -306,13 +316,18 @@ async function admin(request, env, path) {
     });
     return json({ bookings, calendar: site.booking.googleCalendar && connected(env), payment: site.payment });
   }
-  const [, id, part] = path.match(/^\/admin\/api\/bookings\/([\w-]{36})(?:\/(slip|time|refund))?$/) ?? [];
+  const [, id, part] = path.match(/^\/admin\/api\/bookings\/([\w-]{36})(?:\/(slip|time|refund|receipt))?$/) ?? [];
   const row = id && (await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first());
   if (!row) throw new Refused(404, "not-found");
   if (method === "GET" && part === "slip") {
     const slip = row.slip && (await env.SLIPS.get(row.slip));
     if (!slip) throw new Refused(404, "not-found");
     return new Response(slip.body, { headers: { "Content-Type": slip.httpMetadata.contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  }
+  if (method === "GET" && part === "receipt") {
+    const to = row.payment && (await freshReceipt(env, row));
+    if (!to) throw new Refused(404, "not-found");
+    return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
   }
   if (method === "POST" && !part) {
     const { status } = await body(request);

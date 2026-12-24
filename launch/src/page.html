@@ -344,8 +344,13 @@
         <div id="f4" hidden>
           <h3 tabindex="-1" id="doneTitle"></h3>
           <p id="doneText"></p>
+          <div class="open" id="open" hidden>
+            <a class="btn" id="receipt" target="_blank" rel="noopener" data-en="Open your bill">เปิดบิลของคุณ</a>
+            <button class="quiet" type="button" id="keepBill" data-page="{{billPage}}" data-en="Copy the link to your bill">คัดลอกลิงก์บิลเก็บไว้</button>
+            <p id="keepNote" role="status" data-en="The link opens your bill again at any time. Keep it to yourself.">ลิงก์นี้เปิดบิลได้อีกเมื่อต้องการ เก็บไว้เฉพาะตัว</p>
+          </div>
           <section class="bill" aria-labelledby="billTitle">
-            <h4 id="billTitle" data-en="Your bill">บิลของคุณ</h4>
+            <h4 id="billTitle" data-en="Summary">สรุปการจอง</h4>
             <dl>
               <div><dt data-en="Bill no.">เลขที่</dt><dd id="billNo"></dd></div>
               <div><dt data-en="Name">ชื่อ</dt><dd id="billName"></dd></div>
@@ -354,9 +359,8 @@
               <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
               <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
             </dl>
-            <p class="mail" id="mail" hidden><span data-en="Stripe emails your receipt to">Stripe จะส่งใบเสร็จไปที่อีเมล</span> <b id="mailTo"></b> <span data-en="If you do not see it in a few minutes, check your spam folder.">ถ้าไม่เห็นภายในไม่กี่นาที ลองดูในกล่องสแปม</span></p>
-            <a class="btn small" id="receipt" target="_blank" rel="noopener" hidden data-en="Open receipt">เปิดใบเสร็จ</a>
-            <p id="billNote" data-en="This is a summary of your booking, not a receipt or tax invoice.">บิลนี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี</p>
+            <p class="mail" id="mail" hidden><span data-en="A copy also goes by email to">สำเนาส่งไปทางอีเมลด้วยที่</span> <b id="mailTo"></b></p>
+            <p id="billNote" data-en="{{billNote-en}}">{{billNote-th}}</p>
           </section>
           {{doneNote}}
         </div>

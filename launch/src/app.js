@@ -324,9 +324,19 @@
     $("billState").textContent = paid ? say("ชำระแล้ว", "Paid") : say("รอตรวจสลิป", "Slip being checked");
     $("mail").hidden = !paid;
     $("mailTo").textContent = ticket.email ?? "";
-    $("receipt").hidden = !receipt;
-    if (receipt) $("receipt").href = receipt;
+    $("open").hidden = !paid;
+    $("receipt").href = receipt ?? billLink();
   }
+  // The key sits after the #, which browsers never send to a server or pass on to another site.
+  const billLink = () => new URL($("keepBill").dataset.page + "#" + ticket.id + "." + ticket.bill, location.href).href;
+  $("keepBill").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(billLink());
+      $("keepNote").textContent = say("คัดลอกแล้ว วางเก็บไว้ในที่ที่มีแต่คุณเปิดได้", "Copied. Paste it somewhere only you can open.");
+    } catch {
+      open(billLink(), "_blank", "noopener"); // copying is not allowed here, so show the page itself
+    }
+  };
 
   // Petals that fly up when a booking is finished.
   function celebrate(from) {

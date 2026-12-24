@@ -22,5 +22,6 @@ const api = {
   slip: ({ id, key }, file) => api.call("PUT", `bookings/${id}/slip`, file, key),
   pay: ({ id, key }) => api.call("POST", `bookings/${id}/pay`, undefined, key),
   payment: ({ id, key }) => api.call("GET", `bookings/${id}/pay`, undefined, key),
+  bill: (id, bill) => api.call("GET", "bills/" + id, undefined, bill),
   book: ({ id, key }, day, time) => api.call("POST", `bookings/${id}/time`, { day, time }, key),
 };

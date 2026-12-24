@@ -64,6 +64,10 @@ function pretendStripe(request, text) {
     const made = { id: "re_" + bank.next++, object: "refund", amount: +data.amount, payment_intent: data.payment_intent, status: data.instructions_email ? "requires_action" : "pending", created: 1798000000, sent: data, ...(data.instructions_email && { next_action: { type: "display_details", display_details: { expires_at: 1800000000 } } }) };
     bank.refunds.set(made.id, made);
     answer = [made];
+  } else if (what === "payment_intents") {
+    // Each time it is asked, Stripe hands out a new link to the receipt.
+    const found = [...bank.sessions.values()].find((s) => s.payment_intent?.id === id)?.payment_intent;
+    answer = [{ ...found, latest_charge: { ...found.latest_charge, receipt_url: found.latest_charge.receipt_url + "?new=" + bank.next++ } }];
   } else answer = [bank.refunds.get(id)];
   answer = structuredClone(answer);
   if (once) bank.seen.set(once, answer);
@@ -260,6 +264,24 @@ try {
       const row = await listed(b.id);
       assert.deepEqual([row.status, row.amount, row.method], ["confirmed", site.price * 100, "card"]);
       assert.ok(!("payment" in row));
+    });
+    await step("the bill link shows the bill, with a new link from Stripe, and nothing else", async () => {
+      const b = await ready();
+      const bill = (key, id = b.id) => ask("GET", "/api/bills/" + id, { key });
+      const { status, data } = await bill(b.bill);
+      assert.equal(status, 200);
+      assert.deepEqual([data.status, data.day, data.time, data.amount, data.refunds], ["confirmed", b.day, b.time, site.price * 100, []]);
+      assert.match(data.receipt, /^https:\/\/pay\.stripe\.com\/receipts\/.+\?new=/);
+      assert.ok(!/person\d|0812|ทดสอบ/.test(JSON.stringify(data)), "no name or contact details");
+      assert.equal((await bill("wrong")).status, 404);
+      assert.equal((await bill(b.key)).status, 404);
+      assert.equal((await bill(b.bill, a.id)).status, 404, "one key opens one bill");
+      assert.equal((await ask("PUT", `/api/bookings/${b.id}`, { body: person, key: b.bill })).status, 404, "it cannot change the booking");
+      const [unpaid] = await enrol();
+      assert.equal((await bill(unpaid.bill, unpaid.id)).status, 404);
+      assert.equal((await ask("GET", `/admin/api/bookings/${b.id}/receipt`)).status, 403);
+      assert.match((await ask("GET", `/admin/api/bookings/${b.id}/receipt`, staff)).headers.get("Location"), /\?new=/);
+      for (const path of ["/bill", "/en/bill"]) assert.equal((await ask("GET", path)).status, 200);
     });
     await step("a new email gets a new page, and a cancelled booking's page is closed", async () => {
       const [b, want] = await enrol();
