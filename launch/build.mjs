@@ -326,7 +326,7 @@ for (const lang of LANGS) {
   const fill = { ...values(lang, base) };
   let html = page.replace(/\{\{([\w-]+)\}\}/g, (all, key) => (key === "head" ? all : (fill[key] ?? all)));
   html = speak(html, lang).replace('<html lang="th">', `<html lang="${lang}">`);
-  if (lang === "en") html = html.replace('aria-label="เมนูหลัก"', 'aria-label="Main menu"').replace('aria-label="เมนู"', 'aria-label="Menu"');
+  if (lang === "en") html = html.replace('aria-label="เมนูหลัก"', 'aria-label="Main menu"').replace('aria-label="เมนู"', 'aria-label="Menu"').replace('aria-label="เดือนก่อนหน้า"', 'aria-label="Previous month"').replace('aria-label="เดือนถัดไป"', 'aria-label="Next month"');
   html = await fillSlots(html, lang, base);
   const w = words[lang];
   const id = (name) => ({ "@id": `${url}/#${name}` });

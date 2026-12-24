@@ -2,12 +2,13 @@
 const api = {
   async times() {
     const days = [];
-    for (let i = 1; days.length < 9; i++) {
+    for (let i = 1; i <= 90; i++) {
       const day = new Date(Date.now() + 7 * 3600e3 + i * 864e5);
-      if (day.getUTCDay()) days.push({ day: day.toISOString().slice(0, 10), times: ["10:00", "13:30", "17:00"].filter((_, n) => (i + n) % 3) });
+      if (day.getUTCDay() && i % 11 !== 10) days.push({ day: day.toISOString().slice(0, 10), times: ["10:00", "13:30", "17:00"].filter((_, n) => (i + n) % 3) });
     }
     return { days };
   },
+  ask: async () => ({}),
   register: async () => ({ id: "demo", key: "demo", bill: "demo" }),
   update: async () => ({}),
   slip: async ({ day, time }) => ({ day, time }),

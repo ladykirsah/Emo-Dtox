@@ -21,7 +21,7 @@
       "13:30",
       "17:00"
     ],
-    "daysAhead": 30,
+    "daysAhead": 90,
     "noticeDays": 1,
     "length": 180,
     "gap": 30,
@@ -43,6 +43,7 @@
   "reviewsAllowed": false,
   "keep": {
     "unfinishedDays": 30,
+    "askDays": 90,
     "finishedDays": 365,
     "visitDays": 180,
     "messageDays": 30,

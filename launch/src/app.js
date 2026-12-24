@@ -178,6 +178,8 @@
       drawDone();
       if (!quietly) setTimeout(() => celebrate($("stepRail")), 650);
     }
+    $("steps").parentElement.hidden = false;
+    for (const id of ["f5", "asked"]) $(id).hidden = true;
     if (to === 0) lookUp();
     if (to === 2) offerPlans();
     if (to === 1 || to === 2) for (const el of document.querySelectorAll(".chosen b")) el.textContent = moment();
@@ -291,38 +293,150 @@
     $("pickBody").hidden = !days.length;
     if (!days.length)
       $("pick-e").textContent = ticket?.paid || ticket?.slip
-        ? say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับเงินของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your payment. Please contact us to find a time.")
-        : say("ตอนนี้ยังไม่มีเวลาว่าง กรุณาติดต่อเรา", "There are no free times right now. Please contact us.");
+        ? say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับเงินของคุณแล้ว บอกวันที่สะดวกไว้ด้านล่างได้เลย", "There are no free times right now. We have your payment. Tell us below when suits you.")
+        : say("ตอนนี้ยังไม่มีเวลาว่าง บอกวันที่สะดวกไว้ด้านล่างได้เลย", "There are no free times right now. Tell us below when suits you.");
     else if (ticket?.paid || ticket?.slip) $("pick-e").textContent = say(...troubles[ticket.paid ? "lost" : "lostSlip"]);
     drawPicks();
     loosen();
   }
   const lookUp = () => load().catch(({ message }) => ($("pick-e").textContent = say(...(troubles[message] ?? troubles.server))));
+  // The nearest days are one tap away. Everything after them is in a calendar, one month at a time.
+  const NEAR = 8;
+  let month; // the month on show, such as 2027-01, or nothing while the nearest days are shown
+  const monthOf = (day) => day.slice(0, 7);
   function drawPicks() {
-    const draw = (key, items, name) =>
-      $(key + "s").replaceChildren(
-        ...items.map((value) => {
-          const label = document.createElement("label");
-          const input = Object.assign(document.createElement("input"), { type: "radio", name: key, checked: picked[key] === value });
-          input.onchange = () => {
-            picked[key] = value;
-            $("pick-e").textContent = "";
-            if (key === "day") {
-              if (!days.find((d) => d.day === value).times.includes(picked.time)) delete picked.time;
-              drawTimes();
-            }
-            loosen();
-          };
-          label.append(input, name(value));
-          return label;
-        }),
-      );
-    const drawTimes = () => draw("time", days.find((d) => d.day === picked.day)?.times ?? [], (t) => t);
-    draw("day", days.map((d) => d.day), (d) => dayName(d, "short"));
+    if (picked.day && days.findIndex((d) => d.day === picked.day) >= NEAR) month ??= monthOf(picked.day);
+    if (days.length <= NEAR) month = undefined;
+    $("days").parentElement.hidden = !!month;
+    $("month").hidden = !month;
+    $("days").replaceChildren(...(month ? [] : days.slice(0, NEAR).map(({ day }) => option("day", day, dayName(day, "short")))));
+    if (!month && days.length > NEAR) {
+      const later = Object.assign(document.createElement("button"), { type: "button", id: "later", textContent: say("ดูวันอื่น", "Later dates") });
+      later.onclick = () => {
+        month = monthOf(days[NEAR].day);
+        drawPicks();
+        ($("monthOn").disabled ? $("soon") : $("monthOn")).focus({ preventScroll: true });
+      };
+      $("days").append(later);
+    }
+    if (month) drawMonth();
     drawTimes();
-    $("timesBox").hidden = !picked.day;
   }
-  $("days").addEventListener("change", () => ($("timesBox").hidden = false));
+  function option(key, value, name) {
+    const label = document.createElement("label");
+    const input = Object.assign(document.createElement("input"), { type: "radio", name: key, checked: picked[key] === value });
+    input.onchange = () => {
+      picked[key] = value;
+      $("pick-e").textContent = "";
+      if (key === "day") {
+        if (!days.find((d) => d.day === value).times.includes(picked.time)) delete picked.time;
+        drawTimes();
+      }
+      loosen();
+    };
+    label.append(input, name);
+    return label;
+  }
+  function drawTimes() {
+    const day = days.find((d) => d.day === picked.day);
+    $("times").replaceChildren(...(day?.times ?? []).map((t) => option("time", t, t)));
+    $("timesBox").hidden = !day;
+    if (day) $("timesOf").textContent = dayName(day.day, "long");
+  }
+  function drawMonth() {
+    const start = new Date(month + "-01T00:00:00Z");
+    const inMonth = (n) => `${month}-${String(n).padStart(2, "0")}`;
+    const lang = say("th-TH", "en-GB");
+    $("monthName").textContent = start.toLocaleDateString(lang, { timeZone: "UTC", month: "long", year: "numeric" });
+    // Any week will do for the names; this one starts on a Sunday, as the calendar does.
+    $("weekdays").replaceChildren(...Array.from({ length: 7 }, (_, n) => Object.assign(document.createElement("span"), { textContent: new Date(Date.UTC(2027, 0, 3 + n)).toLocaleDateString(lang, { timeZone: "UTC", weekday: "short" }) })));
+    const free = new Set(days.map((d) => d.day));
+    const cells = Array.from({ length: new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate() }, (_, n) => {
+      const day = inMonth(n + 1);
+      if (!free.has(day)) return Object.assign(document.createElement("span"), { textContent: n + 1 });
+      const cell = option("day", day, n + 1);
+      cell.firstChild.ariaLabel = dayName(day, "long");
+      return cell;
+    });
+    cells[0].style.gridColumnStart = start.getUTCDay() + 1;
+    $("dates").replaceChildren(...cells);
+    const last = days.at(-1).day;
+    $("monthBack").disabled = month <= monthOf(days[0].day);
+    $("monthOn").disabled = month >= monthOf(last);
+    const until = dayName(last, "long");
+    $("monthNote").textContent = days.some((d) => monthOf(d.day) === month)
+      ? say(`วันที่มีกรอบคือวันที่ว่าง จองล่วงหน้าได้ถึง${until}`, `Days with an outline are free. You can book up to ${until}.`)
+      : say("เดือนนี้ไม่มีวันว่างแล้ว ลองดูเดือนอื่น หรือขอวันอื่นด้านล่าง", "No free days left this month. Try another month, or ask for another time below.");
+  }
+  for (const [id, by] of [["monthBack", -1], ["monthOn", 1]])
+    $(id).onclick = () => {
+      const to = new Date(month + "-01T00:00:00Z");
+      to.setUTCMonth(to.getUTCMonth() + by);
+      month = to.toISOString().slice(0, 7);
+      drawMonth();
+      if ($(id).disabled) $(by > 0 ? "monthBack" : "monthOn").focus({ preventScroll: true });
+    };
+  $("soon").onclick = () => {
+    month = undefined;
+    // A later day would open the calendar again, so it is let go.
+    if (days.findIndex((d) => d.day === picked.day) >= NEAR) for (const key of ["day", "time"]) delete picked[key];
+    drawPicks();
+    loosen();
+    ($("later") ?? $("other")).focus({ preventScroll: true });
+  };
+
+  // None of the free times suit them, so they say what would. Nothing is booked or paid.
+  const paidAlready = () => ticket?.paid || ticket?.slip;
+  function showAsk(id) {
+    for (const pane of [...panes, $("f5"), $("asked")]) pane.hidden = pane.id !== id;
+    $("steps").parentElement.hidden = true;
+    $(id).querySelector("h3").focus({ preventScroll: true });
+    $("panel").scrollIntoView({ block: "start" });
+  }
+  $("other").onclick = () => {
+    $("askNote").textContent = paidAlready()
+      ? say("เราได้รับเงินของคุณแล้ว ไม่ต้องจ่ายเพิ่ม บอกวันที่สะดวก แล้วโค้ชแก้วจะติดต่อกลับ", "We have your payment and there is nothing more to pay. Tell us when suits you and Coach Kaew will contact you.")
+      : say("เลือกเท่าที่รู้ก็พอ โค้ชแก้วจะติดต่อกลับเพื่อหาเวลาที่ลงตัว ยังไม่ต้องชำระเงิน", "Fill in what you know. Coach Kaew will contact you to find a time. There is nothing to pay yet.");
+    const day = (plus) => new Date(Date.now() + 7 * 3600e3 + plus * 864e5).toISOString().slice(0, 10);
+    Object.assign($("askAfter"), { min: day(0), max: day(365) });
+    if (!$("askName").value) $("askName").value = ticket?.name ?? "";
+    if (!$("askContact").value) $("askContact").value = ticket?.email ?? "";
+    showAsk("f5");
+  };
+  for (const b of document.querySelectorAll("[data-pick]")) b.onclick = () => go(0);
+  const chosen = (id) => [...$(id).querySelectorAll(":checked")].map((c) => c.value);
+  const askRules = {
+    askAfter: [(el) => el.checkValidity(), "เลือกวันนี้หรือวันหลังจากนี้ ภายใน 1 ปี", "Choose today or a later day, within a year"],
+    askName: [(el) => el.value.trim(), "กรอกชื่อของคุณ", "Enter your name"],
+    askContact: [(el) => el.value.trim().length > 3, "กรอกเบอร์ อีเมล หรือ LINE ID เพื่อให้โค้ชติดต่อกลับได้", "Enter a phone number, email or LINE ID so the coach can reach you"],
+    askConsent: rules.consent,
+  };
+  const askCheck = (id) => {
+    const [ok, th, en] = askRules[id];
+    const good = !!ok($(id));
+    $(id).setAttribute("aria-invalid", !good);
+    $(id + "-e").textContent = good ? "" : say(th, en);
+    return good;
+  };
+  for (const id in askRules) $(id).addEventListener("input", () => $(id).ariaInvalid === "true" && askCheck(id));
+  $("f5").addEventListener("input", () => ($("askWish-e").textContent = ""));
+  $("f5").onsubmit = (e) => {
+    e.preventDefault();
+    const wish = { days: chosen("askDays").join().split(",").filter(Boolean).map(Number), times: chosen("askTimes"), earliest: $("askAfter").value, note: $("askMore").value };
+    const told = wish.days.length || wish.times.length || wish.earliest || wish.note.trim();
+    $("askWish-e").textContent = told ? "" : say("บอกวันหรือเวลาที่สะดวกอย่างน้อยหนึ่งอย่าง", "Tell us at least one day or time that suits you");
+    const bad = Object.keys(askRules).filter((id) => !askCheck(id));
+    if (!told) return $("askDays").querySelector("input").focus();
+    if (bad.length) return $(bad[0]).focus();
+    run(e.target, "f5-e", async () => {
+      await api.ask(paidAlready() ? ticket : null, { ...wish, name: $("askName").value, contact: $("askContact").value, lang: say("th", "en"), consent: true, website: $("website").value });
+      $("askedText").textContent = paidAlready()
+        ? say("โค้ชแก้วจะติดต่อกลับทางช่องทางที่คุณให้ไว้ เราเก็บการชำระเงินของคุณไว้แล้ว ไม่ต้องจ่ายเพิ่ม", "Coach Kaew will contact you the way you asked. Your payment is safe with us and there is nothing more to pay.")
+        : say("โค้ชแก้วจะติดต่อกลับทางช่องทางที่คุณให้ไว้ ตอนนี้ยังไม่มีการจองและยังไม่ต้องชำระเงิน", "Coach Kaew will contact you the way you asked. Nothing is booked yet and there is nothing to pay.");
+      $("f5").reset();
+      showAsk("asked");
+    });
+  };
   $("f3").onsubmit = (e) => {
     e.preventDefault();
     if (!days) return run(e.target, "pick-e", load);

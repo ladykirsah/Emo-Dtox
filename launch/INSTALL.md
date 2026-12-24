@@ -3,7 +3,7 @@
 `npm run check` lists what is still missing, in plain words. While `"live"` is false in `site.json`, the site is hidden from search engines and marked as a test.
 
 ## 1. Fill in the details
-1. Fill in `site.json`: address, contacts, place, changes, follow-up, open days and start times.
+1. Fill in `site.json`: address, contacts, place, changes, follow-up, open days and start times. `daysAhead` is how far ahead clients can book (90 days). Anyone whom no free time suits can ask for another one, and the coach gets a note.
 2. Put the pictures and films in `media/` (see `media/README.md`).
 3. Choose the five emotions design: `"emotions"` 1 lanterns, 2 breath, 3 water.
 

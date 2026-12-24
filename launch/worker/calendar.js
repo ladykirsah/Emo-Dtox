@@ -60,7 +60,15 @@ const events = (env, id = "") => `/calendars/${encodeURIComponent(env.CALENDAR_I
 
 export const connected = (env) => !!(env.GOOGLE_ACCOUNT && env.CALENDAR_ID);
 
+// Google answers for a limited stretch of time, so a long one is asked in parts.
+const PART = 45 * 864e5;
 export async function busy(env, from, to) {
+  await token(env); // once, before the parts go out together
+  const parts = [];
+  for (let at = from; at < to; at += PART) parts.push(busyPart(env, at, Math.min(at + PART, to)));
+  return (await Promise.all(parts)).flat();
+}
+async function busyPart(env, from, to) {
   const reply = await call(env, "POST", "/freeBusy", { timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), items: [{ id: env.CALENDAR_ID }] });
   if (!reply.ok) throw new Error("google busy times " + reply.status);
   const calendar = (await reply.json()).calendars?.[env.CALENDAR_ID];

@@ -17,6 +17,7 @@ const api = {
     return data;
   },
   times: (own) => api.call("GET", "times" + (own ? "?booking=" + own.id : ""), undefined, own?.key),
+  ask: (own, wish) => api.call("POST", "asks", { ...wish, ...(own && { booking: own.id }) }, own?.key),
   register: (details) => api.call("POST", "bookings", details),
   update: ({ id, key }, details) => api.call("PUT", "bookings/" + id, details, key),
   slip: ({ id, key }, file) => api.call("PUT", `bookings/${id}/slip`, file, key),

@@ -128,6 +128,8 @@ const mock = http.createServer(async (request, reply) => {
   if (request.url === "/token") return send(text.includes("assertion=ey") ? { access_token: "t", expires_in: 3600 } : {}, text.includes("assertion=ey") ? 200 : 400);
   if (request.headers.authorization !== "Bearer t") return send({}, 401);
   if (request.url === "/freeBusy") {
+    const { timeMin, timeMax } = JSON.parse(text);
+    if (Date.parse(timeMax) - Date.parse(timeMin) > 60 * 864e5) return send({ error: "timeRangeTooLong" }, 400);
     const times = [...google.events.values()].map((e) => ({ start: e.start.dateTime, end: e.end.dateTime }));
     return send({ calendars: { "coach@example.com": google.blind ? { errors: [{ reason: "notFound" }] } : { busy: [...google.busy, ...times] } } });
   }
@@ -593,6 +595,39 @@ try {
     assert.equal((await ask("GET", "/api/times")).data.error, "calendar");
     google.blind = false;
   });
+  await step("clients can book to the end of the 90 days, and no further", async () => {
+    const { days } = (await ask("GET", "/api/times")).data;
+    const far = Date.now() + 7 * 3600e3 + booking.daysAhead * 864e5;
+    const last = days.at(-1).day;
+    assert.ok(last <= new Date(far).toISOString().slice(0, 10) && Date.parse(last) > far - 4 * 864e5, last);
+    const time = days.at(-1).times[0];
+    // An event near the end is seen too, although Google is asked in parts.
+    google.busy = [{ start: `${last}T00:00:00+07:00`, end: `${last}T23:59:00+07:00` }];
+    assert.ok(!(await ask("GET", "/api/times")).data.days.some((d) => d.day === last));
+    google.busy = [];
+    assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), day: last, time } })).status, 201);
+    const beyond = new Date(far + 3 * 864e5).toISOString().slice(0, 10);
+    assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), day: beyond, time } })).status, 409);
+  });
+  await step("someone whom no time suits can ask for another, without a booking or a payment", async () => {
+    const wish = { days: [6, 0, 9], times: ["evening", "night"], earliest: "", note: "หลัง 19:00", name: " มะลิ ", contact: "mali.line", consent: true, lang: "th" };
+    const send = (more, key) => ask("POST", "/api/asks", { body: { ...wish, ...more }, key });
+    const count = () => sql("SELECT * FROM asks").length;
+    assert.equal((await send({})).status, 201);
+    const [row] = sql("SELECT * FROM asks");
+    assert.deepEqual([row.days, row.times, row.earliest, row.note, row.name, row.contact_kind, row.contact, row.booking, row.done_at], ["[0,6]", '["evening"]', null, "หลัง 19:00", "มะลิ", "line", "mali.line", null, null]);
+    for (const [more, code] of [[{ days: [], times: [], note: " " }, "wish"], [{ name: "" }, "name"], [{ contact: "ab" }, "contact"], [{ consent: false }, "consent"], [{ earliest: "2020-01-01" }, "earliest"], [{ earliest: "2027-13-99" }, "earliest"], [{ note: "x".repeat(501) }, "note"]]) {
+      const reply = await send(more);
+      assert.deepEqual([reply.status, reply.data.error], [400, code]);
+    }
+    assert.equal((await send({ booking: crypto.randomUUID() }, "wrong")).status, 404, "a booking is only named by its owner");
+    assert.equal((await send({ website: "x" })).status, 200);
+    assert.equal(count(), 1, "nothing refused was kept");
+    visitor++;
+    assert.equal((await send({ contact: "+44 7700 900123" })).status, 201);
+    assert.equal((await send({ contact: "a@example.com" })).status, 201);
+    assert.deepEqual(sql("SELECT contact_kind FROM asks ORDER BY contact_kind").map((r) => r.contact_kind), ["email", "line", "phone"]);
+  });
   await step("the booking list is closed without a sign-in", async () => {
     for (const path of ["/admin", "/admin/", "/admin/index.html", "/admin/api/bookings", `/admin/api/bookings/${a.id}/slip`]) assert.equal((await ask("GET", path)).status, 403, path);
     const wrong = await new SignJWT({}).setProtectedHeader({ alg: "RS256", kid: "1" }).setIssuer(mockUrl).setAudience("other").setExpirationTime("1h").sign(access.privateKey);
@@ -877,6 +912,13 @@ try {
     sql(`UPDATE bookings SET created_at='2020-01-01T00:00:00Z', day=CASE WHEN day IS NULL THEN NULL ELSE '2020-01-01' END, time=id, synced=status`);
     await night();
     assert.equal((await ask("GET", "/admin/api/bookings", staff)).data.bookings.length, 0);
+    // A request goes after its time, counted from the day hoped for when that is later.
+    const asks = () => sql("SELECT id FROM asks").length;
+    assert.equal(asks(), 3);
+    const long = ago(site.keep.askDays + 2);
+    sql(`UPDATE asks SET created_at='${long}', earliest=CASE contact_kind WHEN 'line' THEN '${ago(5).slice(0, 10)}' WHEN 'phone' THEN '${long.slice(0, 10)}' END`);
+    await night();
+    assert.equal(asks(), 1);
   });
   await step("too many tries in a minute are stopped", async () => {
     const answers = [];
