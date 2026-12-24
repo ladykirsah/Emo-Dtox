@@ -5,7 +5,9 @@
   "scripts": {
     "check": "node build.mjs --check",
     "build": "node build.mjs",
+    "requests": "node build.mjs --demo && node test/requests.mjs demo && node build.mjs --share && node test/requests.mjs share",
     "demo": "node build.mjs --demo",
+    "share": "node build.mjs --share",
     "dev": "node build.mjs && wrangler d1 migrations apply DB --local && wrangler dev",
     "deploy": "node build.mjs && wrangler deploy && wrangler d1 migrations apply DB --remote",
     "test": "node build.mjs && node test/run.mjs stripe && node test/run.mjs slip"

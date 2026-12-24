@@ -2,6 +2,7 @@
 //   node build.mjs          the real site
 //   node build.mjs --check  only list what is still missing
 //   node build.mjs --demo   a preview in demo/ whose booking form sends nothing
+//   node build.mjs --share  the same preview in share/ for the coach: all emotions designs, no back office
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -11,8 +12,9 @@ import sharp from "sharp";
 import { legal } from "./src/legal.js";
 import { roomy } from "./worker/calendar.js";
 
-const demo = process.argv.includes("--demo");
-const out = demo ? "demo" : "dist";
+const forCoach = process.argv.includes("--share");
+const demo = forCoach || process.argv.includes("--demo");
+const out = forCoach ? "share" : demo ? "demo" : "dist";
 const site = JSON.parse(await readFile("site.json", "utf8"));
 const media = await readdir("media");
 // Pictures in media/mock stand in until the real ones arrive. They are never used on the live site.
@@ -170,9 +172,9 @@ async function fillSlots(html, lang, root) {
 // ---- Styles, scripts and fonts ----
 for (const f of await readdir("src/fonts")) files.set("fonts/" + f, await readFile("src/fonts/" + f));
 const tidy = (css) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\n\s*/g, "\n").trim();
-const css = stamp("styles.css", tidy(await readFile("src/styles.css", "utf8")));
+const css = stamp("styles.css", tidy((await readFile("src/styles.css", "utf8")) + (forCoach ? await readFile("src/options.css", "utf8") : "")));
 const read = (f) => readFile("src/" + f, "utf8");
-const js = stamp("site.js", (await Promise.all([read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js")])).join("\n"));
+const js = stamp("site.js", (await Promise.all([read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js"), ...(forCoach ? [read("options.js")] : [])])).join("\n"));
 const visitsJs = stamp("visits.js", (demo ? "globalThis.demoVisits = async () => {}; // the preview counts nothing\n" : "") + (await read("visits.js")));
 // Hides what will arrive with a movement, and shows it all if the movement has not started in three seconds.
 const mark = '{const h=document.documentElement;h.classList.add("js");setTimeout(()=>"moving"in h.dataset||h.classList.remove("js"),3000)}';
@@ -234,7 +236,7 @@ const values = (lang, root) => ({
   contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
   contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),
   policyLink: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a> · <a href="${root}${home[lang]}terms${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking terms"}</a>`,
-  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo ? `\n    <a href="${root}admin/visits.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
+  legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo && !forCoach ? `\n    <a href="${root}admin/visits.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
   payee: site.payee ? `${lang === "th" ? "ชื่อบัญชี" : "Account name"}: ${esc(site.payee)}` : lang === "th" ? "ชื่อบัญชี: รอระบุ" : "Account name: to be set",
   payNote: site.live
     ? ""
@@ -313,10 +315,10 @@ const speak = (html, lang) =>
 const plain = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const template = await read("page.html");
-// Only the chosen emotions design goes into the page.
+// Only the chosen emotions design goes into the page, except where the coach is choosing.
 const page = template
   .replace(/ *<!-- by (\w+) -->\n([^]*?) *<!-- end -->\n/g, (_, way, part) => (way === site.payment ? part : ""))
-  .replace(/\n\s*<!-- Design (\d)[^]*?(?=\n\s*<!-- Design|\n\s*<div class="after")/g, (part, n) => (+n === site.emotions ? part.replace(/<!--.*?-->/, "") : ""));
+  .replace(/\n\s*<!-- Design (\d)[^]*?(?=\n\s*<!-- Design|\n\s*<div class="after")/g, (part, n) => (forCoach || +n === site.emotions ? part.replace(/<!--.*?-->/, "") : ""));
 
 for (const lang of LANGS) {
   const root = lang === "en" ? "../" : demo ? "" : "/";
@@ -437,8 +439,11 @@ files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8
 const adminJs = stamp("admin/admin.js", (demo ? await read("admin/demo.js") : "") + (await read("admin/admin.js")));
 const resultsJs = stamp("admin/results.js", (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
 const staffPage = async (name, script) => (await read(`admin/${name}.html`)).replace("{{css}}", (demo ? "../" : "/") + css).replace("{{js}}", (demo ? "../" : "/") + script).replace("{{bookings}}", demo ? "index.html" : "/admin/").replace("{{visits}}", demo ? "visits.html" : "/admin/visits");
-files.set("admin/visits.html", await staffPage("visits", resultsJs));
-files.set("admin/index.html", await staffPage("index", adminJs));
+if (forCoach) for (const script of [adminJs, resultsJs]) files.delete(script);
+else {
+  files.set("admin/visits.html", await staffPage("visits", resultsJs));
+  files.set("admin/index.html", await staffPage("index", adminJs));
+}
 
 if (!demo) {
   files.set("robots.txt", site.live ? `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api\n\nSitemap: ${url}/sitemap.xml\n` : "User-agent: *\nDisallow: /\n");

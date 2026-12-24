@@ -1,6 +1,7 @@
 node_modules/
 dist/
 demo/
+share/
 .wrangler/
 .cache/
 .dev.vars

@@ -82,19 +82,23 @@
   for (const el of document.querySelectorAll(".slot, h1, h2, #flow, #note, .process ol, .outcome, .reviews ul, .contact")) arrive.observe(el);
 
   // Client messages open large, one at a time.
-  const chats = [...document.querySelectorAll(".chat")];
-  let reading = 0;
-  function read(i) {
-    const picture = chats[i].querySelector("img");
+  let next;
+  const read = (group, i) => {
+    const picture = group[i].querySelector("img");
     if (!picture) return;
-    reading = i;
     $("readerImage").src = picture.src;
     $("readerImage").alt = picture.alt;
+    $("reader").classList.toggle("wide", group[i].matches(".certificate"));
+    $("readerNext").hidden = group.length < 2;
+    next = () => read(group, (i + 1) % group.length);
     if (!$("reader").open) $("reader").showModal();
     $("reader").scrollTop = 0;
+  };
+  for (const kind of [".chat", ".certificate"]) {
+    const group = [...document.querySelectorAll(kind)];
+    group.forEach((button, i) => (button.onclick = () => read(group, i)));
   }
-  chats.forEach((chat, i) => (chat.onclick = () => read(i)));
-  $("readerNext").onclick = () => read((reading + 1) % chats.length);
+  $("readerNext").onclick = () => next();
   $("readerClose").onclick = () => $("reader").close();
   $("reader").onclick = (e) => {
     if (e.target === $("reader")) $("reader").close();

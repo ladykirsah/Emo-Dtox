@@ -1,0 +1,35 @@
+// Lets the coach compare the emotions designs. Only the --share build has it. Take it out once a design is chosen.
+{
+  const bar = document.createElement("aside");
+  bar.className = "options";
+  bar.lang = "en";
+  bar.ariaLabel = "Design options";
+  const group = (title, names, pick) => {
+    const box = document.createElement("div");
+    box.role = "group";
+    box.ariaLabel = title;
+    const label = document.createElement("span");
+    label.textContent = title;
+    const buttons = names.map((name, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.ariaPressed = String(i === 0);
+      b.onclick = () => {
+        for (const other of buttons) other.ariaPressed = String(other === b);
+        pick(i + 1);
+      };
+      return b;
+    });
+    box.append(label, ...buttons);
+    return box;
+  };
+  bar.append(
+    group("Emotions", ["1 Lanterns", "2 Breath", "3 Water"], (n) => {
+      const section = document.getElementById("release");
+      section.dispatchEvent(new CustomEvent("design", { detail: n }));
+      section.scrollIntoView();
+    }),
+  );
+  document.body.append(bar);
+}
