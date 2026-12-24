@@ -21,7 +21,7 @@
       "13:30",
       "17:00"
     ],
-    "daysAhead": 90,
+    "daysAhead": 30,
     "noticeDays": 1,
     "length": 180,
     "gap": 30,

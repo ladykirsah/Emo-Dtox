@@ -268,54 +268,13 @@
           <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
           <div id="pickBody">
             <p class="sub" id="unsure"><span data-en="Not sure about the date and time yet? Pick one slot, then message Coach Kaew on">ถ้ายังไม่แน่ใจเรื่องวันและเวลา เลือกไว้ก่อนหนึ่งเวลา แล้วทักโค้ชแก้วทาง</span> {{lineOA}}</p>
-            <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
-            <div class="month" id="month" hidden>
-              <div class="turn"><button type="button" id="monthBack" aria-label="เดือนก่อนหน้า"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button><h4 id="monthName" aria-live="polite"></h4><button type="button" id="monthOn" aria-label="เดือนถัดไป"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg></button></div>
-              <div class="week" id="weekdays" aria-hidden="true"></div>
-              <div class="week" id="dates" role="radiogroup" aria-labelledby="monthName"></div>
-              <p id="monthNote"></p>
-              <button class="quiet" type="button" id="soon" data-en="Back to the nearest days">กลับไปดูวันที่ใกล้ที่สุด</button>
-            </div>
+            <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div><div class="turn"><button class="quiet" type="button" id="daysBack" data-en="Earlier days">วันก่อนหน้า</button><button class="quiet" type="button" id="daysOn" data-en="Later days">วันถัดไป</button></div></fieldset>
             <fieldset id="timesBox" hidden><legend><span data-en="Start time (Bangkok),">เวลาเริ่ม</span> <span id="timesOf"></span></legend><div class="picks" id="times"></div></fieldset>
           </div>
           <div class="err" id="pick-e" role="alert"></div>
-          <p class="other"><span data-en="None of these days or times suit you?">ไม่มีวันหรือเวลาที่สะดวกเลย?</span> <button class="quiet" type="button" id="other" data-en="Ask for another time">ขอวันหรือเวลาอื่น</button></p>
+          <p class="other"><span data-en="Need another day or time? Message Coach Kaew on">อยากได้วันหรือเวลาอื่น ทักโค้ชแก้วทาง</span> {{lineOA}}</p>
           <div class="go"><button class="btn" id="pickGo" data-en="Continue to your details">ไปกรอกข้อมูล</button></div>
         </form>
-
-        <form id="f5" novalidate hidden>
-          <h3 tabindex="-1" data-en="Ask for another time">ขอวันหรือเวลาอื่น</h3>
-          <p class="sub" id="askNote"></p>
-          <fieldset><legend data-en="Days that suit you">วันที่สะดวก</legend><div class="picks" id="askDays">
-            <label><input type="checkbox" value="1,2,3,4,5"><span data-en="Mon to Fri">จันทร์ถึงศุกร์</span></label>
-            <label><input type="checkbox" value="6"><span data-en="Saturday">เสาร์</span></label>
-            <label><input type="checkbox" value="0"><span data-en="Sunday">อาทิตย์</span></label>
-          </div></fieldset>
-          <fieldset><legend data-en="Times that suit you">ช่วงเวลาที่สะดวก</legend><div class="picks" id="askTimes">
-            <label><input type="checkbox" value="morning"><span data-en="Morning">เช้า</span></label>
-            <label><input type="checkbox" value="afternoon"><span data-en="Afternoon">บ่าย</span></label>
-            <label><input type="checkbox" value="evening"><span data-en="Evening">เย็นหรือค่ำ</span></label>
-          </div></fieldset>
-          <div class="fields">
-            <div class="field full"><input id="askAfter" type="date" aria-describedby="askAfter-e"><label for="askAfter" data-en="From which day? (optional)">สะดวกตั้งแต่วันไหน (ไม่บังคับ)</label><div class="err" id="askAfter-e"></div></div>
-            <div class="field full"><textarea id="askMore" rows="3" maxlength="500" placeholder=" "></textarea><label for="askMore" data-en="Anything else about your days or times? (optional)">อยากบอกเรื่องวันหรือเวลาเพิ่มไหมคะ (ไม่บังคับ)</label></div>
-          </div>
-          <div class="err" id="askWish-e" role="alert"></div>
-          <div class="fields">
-            <div class="field"><input id="askName" placeholder=" " autocomplete="name" maxlength="120" required aria-describedby="askName-e"><label for="askName" data-en="Your name">ชื่อของคุณ</label><div class="err" id="askName-e"></div></div>
-            <div class="field"><input id="askContact" placeholder=" " maxlength="200" required aria-describedby="askContact-e"><label for="askContact" data-en="Phone, email or LINE ID">เบอร์ อีเมล หรือ LINE ID</label><div class="err" id="askContact-e"></div></div>
-          </div>
-          <div class="check"><input id="askConsent" type="checkbox" required aria-describedby="askConsent-e"><label for="askConsent" data-en="I agree that this may be used to contact me and find a time.">ยินยอมให้ใช้ข้อมูลนี้เพื่อติดต่อและหาเวลานัดเท่านั้น</label></div>
-          <div class="err" id="askConsent-e"></div>
-          <p class="policy">{{policyLink}}</p>
-          <div class="err" id="f5-e" role="alert"></div>
-          <div class="go"><button class="quiet" type="button" data-pick data-en="Back to the free times">กลับไปดูเวลาว่าง</button><button class="btn" data-en="Send to Coach Kaew">ส่งให้โค้ชแก้ว</button></div>
-        </form>
-        <div id="asked" hidden>
-          <h3 tabindex="-1" data-en="Your request is sent">ส่งคำขอแล้ว</h3>
-          <p id="askedText"></p>
-          <div class="go"><button class="quiet" type="button" data-pick data-en="Look at the free times again">กลับไปดูเวลาว่างอีกครั้ง</button></div>
-        </div>
 
         <form id="f1" novalidate hidden>
           <h3 tabindex="-1" data-en="Your details">ข้อมูลของคุณ</h3>

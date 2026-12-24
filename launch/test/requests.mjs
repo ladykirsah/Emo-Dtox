@@ -91,53 +91,34 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
   await shows("footer with privacy policy and terms", "footer .legal a");
 
   await shows("LINE OA note beside the times", "#f3", "LINE OA");
-  // Every way a client's days may not fit: later on, none at all, already paid, nothing free, no connection.
-  const near = await p.locator("#days label").count();
-  await p.click("#later");
-  await shows("later dates open in a month calendar", "#dates label");
-  let months = 1;
-  while (await p.locator("#monthOn").isEnabled()) {
-    await p.click("#monthOn");
-    months++;
+  // The next 30 days, nine at a time, and LINE for every other day.
+  say((await p.locator("#days label").count()) === 9 && !(await p.locator("#daysBack").isVisible()), "nine days to choose from at first");
+  let pages = 1;
+  while (await p.locator("#daysOn").isVisible()) {
+    await p.click("#daysOn");
+    pages++;
   }
-  say(near <= 8 && months >= 3, "clients can look about three months ahead", `${near} near days, ${months} months`);
-  say(await p.evaluate(() => [...document.querySelectorAll("#dates label")].every((l) => l.getBoundingClientRect().height >= 44)), "calendar days are big enough to tap");
-  await p.locator("#dates label").last().click();
+  await p.locator("#days label").last().click();
+  say(pages === 3, "clients can book up to 30 days ahead", `${pages} pages`);
   await p.click("#times label:nth-child(1)");
   const farDay = await p.locator("#timesOf").innerText();
   await p.click("#pickGo");
-  say((await p.locator("#f1 .chosen b").innerText()).startsWith(farDay), "a day months ahead can be booked", farDay);
+  say((await p.locator("#f1 .chosen b").innerText()).startsWith(farDay), "the last day can be booked", farDay);
   await p.click('#f1 [data-back="0"]');
-  say(await p.locator("#dates input:checked").count(), "going back still shows the later day that was chosen");
-  await p.click("#soon");
-  await p.waitForSelector("#later");
-  await shows("a way to ask when no time suits", "#other");
-  await p.click("#other");
-  await p.click("#f5 .btn");
-  say((await p.locator("#askWish-e").innerText()) && (await p.locator("#askName-e").innerText()) && (await p.locator("#askContact-e").innerText()) && (await p.locator("#askConsent-e").innerText()), "the request says what is missing");
-  await p.click("#askDays label:nth-child(3)");
-  await p.click("#askTimes label:nth-child(3)");
-  await p.fill("#askName", "มะลิ");
-  await p.fill("#askContact", "mali.line");
-  await p.check("#askConsent");
-  await p.click("#f5 .btn");
-  await shows("the request for another time is sent, with nothing to pay", "#asked h3");
-  await p.click("#asked [data-pick]");
+  await p.waitForTimeout(200);
+  say(await p.locator("#days input:checked").count(), "going back still shows the day that was chosen");
+  await shows("anyone who needs another day is sent to LINE", ".other", "LINE OA");
+  say(!(await p.locator("#month, #f5, #other").count()), "no month calendar and no request form");
   const swap = (what) => p.evaluate(what);
-  await swap(() => { window.kept = api.times; api.times = async () => ({ days: [] }); });
-  await p.click("#other");
-  await p.click("#f5 [data-pick]");
-  await p.waitForTimeout(200);
-  say(await p.evaluate(() => pickBody.hidden && document.getElementById("pick-e").textContent && other.checkVisibility()), "with nothing free at all, the way to ask is still there");
-  await swap(() => { api.times = async () => { throw new Error("offline"); }; });
-  await p.click("#other");
-  await p.click("#f5 [data-pick]");
-  await p.waitForTimeout(200);
-  say(await p.evaluate(() => document.getElementById("pick-e").textContent && other.checkVisibility()), "when the times cannot be read, the page says so");
-  await swap(() => { api.times = window.kept; });
-  await p.click("#other");
-  await p.click("#f5 [data-pick]");
+  for (const [times, what] of [[() => { window.kept = api.times; api.times = async () => ({ days: [] }); }, "with nothing free, LINE is still there"], [() => { api.times = async () => { throw new Error("offline"); }; }, "when the times cannot be read, the page says so"]]) {
+    await swap(times);
+    await p.evaluate(() => document.querySelector('#f1 [data-back="0"]').click());
+    await p.waitForTimeout(200);
+    say(await p.evaluate(() => document.getElementById("pick-e").textContent && document.querySelector(".other").checkVisibility()), what);
+  }
+  await swap(() => { api.times = window.kept; document.querySelector('#f1 [data-back="0"]').click(); });
   await p.waitForSelector("#days label");
+  while (await p.locator("#daysBack").isVisible()) await p.click("#daysBack");
   await p.click("#days label:nth-child(4)");
   await p.click("#times label:nth-child(1)");
   await p.click("#pickGo");

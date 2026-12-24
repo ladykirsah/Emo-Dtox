@@ -595,7 +595,7 @@ try {
     assert.equal((await ask("GET", "/api/times")).data.error, "calendar");
     google.blind = false;
   });
-  await step("clients can book to the end of the 90 days, and no further", async () => {
+  await step("clients can book to the last day offered, and no further", async () => {
     const { days } = (await ask("GET", "/api/times")).data;
     const far = Date.now() + 7 * 3600e3 + booking.daysAhead * 864e5;
     const last = days.at(-1).day;
