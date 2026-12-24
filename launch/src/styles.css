@@ -363,6 +363,11 @@ textarea{height:6.5rem;padding-top:1.55rem;resize:vertical}
 /* the label sits in the box, then lifts out of the way */
 .field label{position:absolute;left:.95rem;top:.82rem;color:#6e5866;line-height:1.7;pointer-events:none;transform-origin:0 0;transition:transform .15s}
 .field :is(input,textarea):is(:focus,:not(:placeholder-shown))~label{transform:translateY(-.68rem) scale(.8)}
+/* the question is long, so it may use the full width once it moves up */
+.field textarea{padding-top:1.7rem}
+.field textarea~label{text-wrap:balance}
+.field textarea:is(:focus,:not(:placeholder-shown))~label{width:calc((100% - 1.9rem)*1.25)}
+@media (max-width:24rem){.field textarea{padding-top:2.7rem}}
 .field:not(.full)::after{content:"";position:absolute;right:1.1rem;top:1.1rem;width:.45rem;height:.9rem;border:solid var(--gold-deep);border-width:0 2px 2px 0;transform:rotate(42deg) scale(0);pointer-events:none}
 .field.ok::after{transform:rotate(42deg)}
 .field.ok input{padding-right:2.75rem;border-color:var(--gold-deep)}
