@@ -8,6 +8,11 @@
   $("release").addEventListener("design", (e) => emotions.show(e.detail));
   emotions.draw();
 
+  // On phones and tablets the menu opens over the page, and closes when a link has been chosen.
+  $("menu").addEventListener("click", (e) => {
+    if (e.target.closest("a") && $("menu").matches(":popover-open")) $("menu").hidePopover();
+  });
+
   // Pictures and headings arrive once, when they scroll into view.
   const arrive = new IntersectionObserver(
     (seen) => {
@@ -415,11 +420,21 @@
     if (ticket?.step === 2) run($("f2"), "f2-e", async () => settle(await api.payment(ticket)));
     else if (!ticket) $("pick-e").textContent = say("ถ้าชำระเงินไปแล้ว นัดของคุณบันทึกแล้ว ไม่ต้องจองหรือจ่ายซ้ำ ดูใบเสร็จในอีเมล หรือติดต่อเรา", "If you have already paid, your booking is saved. Do not book or pay again. Check your email for the receipt, or contact us.");
   }
+  // The open times load on the way past, and push down whatever a visitor was jumping to below them. So jump again.
+  let bound = { to: $(location.hash.slice(1)), at: Date.now() };
+  for (const sign of ["wheel", "touchmove", "keydown"]) addEventListener(sign, () => (bound = {}), { passive: true });
+  addEventListener("click", ({ target }) => {
+    const link = target.closest('a[href^="#"]');
+    if (link) bound = { to: $(link.hash.slice(1)), at: Date.now() };
+  });
+  const arriveAgain = () => {
+    if (bound.to && Date.now() - bound.at < 5000 && $("panel").compareDocumentPosition(bound.to) & Node.DOCUMENT_POSITION_FOLLOWING) bound.to.scrollIntoView();
+  };
   new IntersectionObserver(
     ([{ isIntersecting }], watch) => {
       if (!isIntersecting) return;
       watch.disconnect();
-      if (!days) lookUp();
+      if (!days) lookUp().then(arriveAgain);
     },
     { rootMargin: "600px" },
   ).observe($("panel"));

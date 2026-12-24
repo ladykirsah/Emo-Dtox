@@ -10,7 +10,7 @@
 <header>
   <div class="wrap">
     <a class="logo" href="#main"><svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8c6 6 8 14 0 28-8-14-6-22 0-28zM24 36c-10 0-15-6-16-16 6 0 10 2 12 6M24 36c10 0 15-6 16-16-6 0-10 2-12 6M24 36c-9 3-16 1-21-6 3-2 5-2 7-2M24 36c9 3 16 1 21-6-3-2-5-2-7-2"/></svg><em>Gentle Aura</em></a>
-    <nav aria-label="เมนูหลัก">
+    <nav id="menu" popover aria-label="เมนูหลัก">
       <a href="#release" data-en="Emotions">อารมณ์</a>
       <a href="#coach" data-en="Coach">โค้ช</a>
       {{reviewsLink}}
@@ -19,6 +19,7 @@
     </nav>
     {{language}}
     <a class="btn small" href="#start" data-en="Register">ลงทะเบียน</a>
+    <button class="menu" type="button" popovertarget="menu" aria-label="เมนู"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 15h30M9 24h30M9 33h30"/></svg></button>
   </div>
 </header>
 

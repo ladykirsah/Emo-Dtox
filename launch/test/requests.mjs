@@ -59,6 +59,16 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
     const want = th ? ["อารมณ์", "โค้ช", "รีวิว", "เซสชัน", "คำถามที่พบบ่อย"] : ["Emotions", "Coach", "Reviews", "Session", "FAQs"];
     say(want.every((w, i) => menu[i] === w), "menu: emotions, coach, reviews, session, FAQs", menu.join(", "));
   }
+  for (const id of ["faq", "release", "coach", "reviews", "price"]) {
+    if (width < 1000) {
+      await p.click(".menu");
+      const links = await p.locator("header nav a").evaluateAll((all) => all.filter((a) => a.checkVisibility() && a.getBoundingClientRect().height >= 44).length);
+      if (links !== 5) say(false, "phone menu opens with five links", `${links} links`);
+    }
+    await p.click(`header nav a[href="#${id}"]`);
+    const there = await p.waitForFunction((id) => !menu.matches(":popover-open") && Math.abs(document.getElementById(id).getBoundingClientRect().top) < 200, id, { timeout: 4000 }).catch(() => null);
+    say(there, `menu goes to ${id}`);
+  }
   say(await p.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].every((a) => a.hash.length < 2 || document.querySelector(a.hash))), "every link on the page leads somewhere");
   const order = await p.evaluate(() => [...document.querySelectorAll("section[id]")].map((s) => s.id).join(" "));
   say(order.endsWith("coach reviews price start faq"), "order: coach, reviews, session, register, FAQs", order);
