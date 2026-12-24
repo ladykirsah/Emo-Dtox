@@ -1,11 +1,11 @@
 import site from "../../site.json";
-import { body, json, Refused } from "../bookings.js";
+import { AHEAD, body, json, Refused } from "../bookings.js";
 import { busy, connected, outsideBusy, roomy } from "../calendar.js";
 import { workingTimes } from "../hours.js";
 import { bangkokDay, clash, openTimes, plannedTimes } from "../times.js";
 import { write } from "./record.js";
 
-const SHOWN = 60; // days ahead
+const SHOWN = AHEAD.daysAhead;
 const isDay = (d) => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 const isTime = (t) => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 

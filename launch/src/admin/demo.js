@@ -23,6 +23,10 @@
     person("ฝน", "cancelled", 7, "10:00", { refunds: [{ amount: PRICE, state: "failed", reason: "unknown" }] }),
     person("แพร", "confirmed", null, null, { day: day(-6), time: "13:30" }),
   ];
+  const asks = [
+    { id: uuid(), booking: bookings[4].id, days: [6, 0], times: ["morning"], earliest: null, note: "", name: "ใบบัว ตัวอย่าง", contact_kind: "phone", contact: "0800000000", lang: "th", created_at: new Date(Date.now() - 20 * 3600e3).toISOString(), done_at: null },
+    { id: uuid(), booking: null, days: [2, 4], times: ["evening"], earliest: day(45), note: "ทำงานต่างประเทศ กลับมาเดือนหน้า", name: "Alex Sample", contact_kind: "line", contact: "@alex-sample", lang: "en", created_at: new Date(Date.now() - 3 * 3600e3).toISOString(), done_at: null },
+  ];
   const sum = (list) => list.reduce((n, x) => n + x.amount, 0);
   const shown = ({ message, ...b }) => {
     const paid = sum(b.payments);
@@ -57,8 +61,8 @@
   };
   const free = (d, me_) => planned(d).filter((x) => at(d, x) > Date.now() && !booked(d).some((b) => b.id !== me_ && near(b.time, x)));
   const plan = () => ({
-    ...hours, off, length: 180, gap: 30, clients: { notice: 1, ahead: 30 }, google: true,
-    days: Array.from({ length: 61 }, (_, n) => {
+    ...hours, off, length: 180, gap: 30, clients: { notice: 1, ahead: 90 }, google: true,
+    days: Array.from({ length: 367 }, (_, n) => {
       const d = day(n);
       const who = booked(d);
       const all = [...new Set([...hours.times, ...planned(d), ...slots.filter((s) => s.day === d).map((s) => s.time), ...who.map((b) => b.time)])].sort();
@@ -83,9 +87,9 @@
     "POST out": () => ({}),
     "POST out-everywhere": () => ({}),
     "GET security": () => ({ sessions, people, activity }),
-    "GET bookings": () => ({ bookings: bookings.map(shown), role: me.role, calendar: true, payment: "stripe", price: PRICE, keep: 30 }),
+    "GET bookings": () => ({ bookings: bookings.map(shown), asks: asks.map(({ note, ...a }) => ({ ...a, said: note ? 1 : 0 })), role: me.role, calendar: true, payment: "stripe", price: PRICE, keep: 30 }),
     "GET calendar": plan,
-    "GET times": () => ({ days: Array.from({ length: 61 }, (_, n) => ({ day: day(n), times: free(day(n)) })).filter((d) => d.times.length) }),
+    "GET times": () => ({ days: Array.from({ length: 367 }, (_, n) => ({ day: day(n), times: free(day(n)) })).filter((d) => d.times.length) }),
     "POST calendar/hours": (data) => {
       const times = [...data.times].sort();
       if (!times.length) stop("times");
@@ -123,6 +127,8 @@
       if (!free(d.day).includes(d.time)) stop("taken");
       const b = person(d.first, "confirmed", null, null, { id: d.attempt, last: d.last, phone: d.phone, email: d.email, lang: d.lang, day: d.day, time: d.time, by_hand: 1, created_at: new Date().toISOString(), payments: d.paid ? [pay(d.paid, "transfer")] : [] });
       bookings.push(b);
+      const ask = asks.find((a) => a.id === d.ask);
+      if (ask) Object.assign(ask, { done_at: new Date().toISOString(), booking: b.id });
       log("add", `${d.day} ${d.time}`, b);
       return { id: b.id };
     },
@@ -134,6 +140,7 @@
     "POST time": (b, { day: d, time }) => {
       if (!free(d, b.id).includes(time)) stop("taken");
       Object.assign(b, { day: d, time, status: "confirmed" });
+      for (const a of asks) if (a.booking === b.id) a.done_at ??= new Date().toISOString();
       log("move", `${d} ${time}`, b);
     },
     "POST paid": (b, { amount }) => {
@@ -161,7 +168,13 @@
     const [what, id, part = ""] = path.split("/");
     let answer;
     if (what === "bookings" && id) answer = one[`${method} ${part}`](bookings.find((b) => b.id === id), data);
-    else if (what === "sessions") {
+    else if (what === "asks") {
+      const a = asks.find((x) => x.id === id);
+      if (part === "note") answer = { message: a.note };
+      else if (part === "done") a.done_at = data.done ? new Date().toISOString() : null;
+      else asks.splice(asks.indexOf(a), 1);
+      log(part === "note" ? "ask-note" : part ? (data.done ? "ask-done" : "ask-open") : "ask-erase");
+    } else if (what === "sessions") {
       log("out-device", sessions.find((s) => s.id === id).name);
       sessions = sessions.filter((s) => s.id !== id);
     } else if (what === "calendar" && method === "DELETE") {

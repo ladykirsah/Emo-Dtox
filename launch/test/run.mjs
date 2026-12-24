@@ -837,6 +837,50 @@ try {
     const row = await listed(b.id);
     assert.deepEqual([row.status, row.day, row.time, row.owed], ["confirmed", want.day, want.time, 0]);
   });
+  await step("requests for another time: seen, answered, copied and erased, and the note is the coach's alone", async () => {
+    const ask = (more) => {
+      const a = { id: crypto.randomUUID(), days: "[6,0]", times: '["morning"]', note: "ข้อความในคำขอ", name: "ขอ เวลา", contact_kind: "phone", contact: "+66 89-999 9999", lang: "th", consent_at: new Date().toISOString(), created_at: new Date().toISOString(), ...more };
+      sql(`INSERT INTO asks (${Object.keys(a)}) VALUES (${Object.values(a).map((v) => `'${v}'`)})`);
+      return a.id;
+    };
+    const read = async (who, id) => (await api(who, "GET", "bookings")).data.asks.find((a) => a.id === id);
+    await api(staff, "POST", "people", { email: "manager@example.com" });
+    const manager = await signIn("manager@example.com");
+    const one = ask();
+    const seen = await read(staff, one);
+    assert.deepEqual([seen.days, seen.times, seen.said, seen.done_at], [[6, 0], ["morning"], 1, null]);
+    const plain = await read(manager, one);
+    assert.ok(plain.contact && !("said" in plain));
+    assert.ok(!JSON.stringify([seen, plain]).includes("ข้อความในคำขอ"));
+    assert.equal((await api(manager, "GET", `asks/${one}/note`)).data.error, "owner-only");
+    assert.equal((await api(staff, "GET", `asks/${one}/note`)).data.message, "ข้อความในคำขอ");
+    assert.equal((await api(staff, "GET", "security")).data.activity[0].what, "ask-note");
+    for (const [method, path] of [["GET", `asks/${one}/note`], ["POST", `asks/${one}/done`], ["DELETE", "asks/" + one]]) assert.equal((await api({}, method, path, method === "GET" ? undefined : {})).status, 403);
+    assert.equal((await api(manager, "POST", `asks/${one}/done`, { done: true })).status, 200);
+    assert.ok((await read(staff, one)).done_at);
+    await api(staff, "POST", `asks/${one}/done`, { done: false });
+    // A booking made from the request answers it, and the client's copy holds both.
+    const made = crypto.randomUUID();
+    ask({ id: crypto.randomUUID(), note: "อีกคำขอจากเบอร์เดียวกัน" });
+    assert.equal((await byHand({ ...(await soonest()), attempt: made, ask: one })).status, 201);
+    const after = await read(staff, one);
+    assert.ok(after.done_at && after.booking === made);
+    const copy = async (who) => new TextDecoder().decode((await api(who, "GET", `bookings/${made}/copy`)).data);
+    assert.match(await copy(staff), /อีกคำขอจากเบอร์เดียวกัน/, "the same number, written another way");
+    assert.match(await copy(staff), /Request for another time[^]*ข้อความในคำขอ/);
+    assert.ok(!(await copy(manager)).includes("ข้อความในคำขอ"));
+    // Someone who has a booking gets another time for it.
+    const two = ask({ booking: made });
+    const far = (await api(staff, "GET", "times")).data.days.at(-1);
+    assert.equal((await api(staff, "POST", `bookings/${made}/time`, { day: far.day, time: far.times[0] })).status, 200);
+    assert.ok((await read(staff, two)).done_at);
+    assert.equal((await api(staff, "DELETE", "asks/" + two)).status, 200);
+    assert.ok(!(await read(staff, two)));
+    assert.equal((await api(staff, "DELETE", "bookings/" + made)).status, 200);
+    assert.ok(!(await read(staff, one)), "erasing a client erases their requests");
+    assert.ok((await api(staff, "GET", "calendar")).data.days.length > 360, "as far ahead as a client can ask for");
+    sql("DELETE FROM asks WHERE contact='+66 89-999 9999'");
+  });
   await step("what a client wrote is erased 30 days after the session, and the booking stays", async () => {
     const [soon, old] = [crypto.randomUUID(), crypto.randomUUID()];
     for (const id of [soon, old]) assert.equal((await byHand({ ...(await soonest()), attempt: id })).status, 201);

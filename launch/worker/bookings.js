@@ -4,7 +4,7 @@ import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js
 import { workingTimes } from "./hours.js";
 import { bangkokDay, openTimes } from "./times.js";
 
-const AHEAD = { noticeDays: 0, daysAhead: 180 };
+export const AHEAD = { noticeDays: 0, daysAhead: 366 }; // as far as a client can ask for
 export const HOLD = 35 * 60e3; // how long a chosen time is kept for someone who has not paid; the site says 30 minutes
 
 export class Refused extends Error {
