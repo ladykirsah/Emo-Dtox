@@ -151,7 +151,11 @@
       drawDone();
       if (!quietly) setTimeout(() => celebrate($("stepRail")), 650);
     }
-    if (to === 2) load().catch(({ message }) => ($("pick-e").textContent = say(...(troubles[message] ?? troubles.server))));
+    if (to === 2)
+      load().then(
+        () => days.length || ($("pick-e").textContent = say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับสลิปของคุณแล้ว กรุณาติดต่อเราเพื่อหาเวลา", "There are no free times right now. We have your slip. Please contact us to find a time.")),
+        ({ message }) => ($("pick-e").textContent = say(...(troubles[message] ?? troubles.server))),
+      );
     if (quietly) return;
     panes[to].querySelector("h3").focus({ preventScroll: true });
     $("panel").scrollIntoView({ block: "start" });
