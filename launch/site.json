@@ -43,7 +43,6 @@
   "reviewsAllowed": false,
   "keep": {
     "unfinishedDays": 30,
-    "askDays": 90,
     "finishedDays": 365,
     "visitDays": 180,
     "messageDays": 30,

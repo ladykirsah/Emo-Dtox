@@ -97,10 +97,6 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     return json({ ...(await visitResults(env, days)), keepDays: site.keep.visitDays, url: site.url ?? origin });
   }
 
-  // ---- Clients whom no free time suits ----
-  const [, askId, askPart] = path.match(/^asks\/([\w-]{36})(?:\/(note|done))?$/) ?? [];
-  if (askId) return aboutAsk(request, env, me, askId, askPart);
-
   // ---- Bookings ----
   if (method === "GET" && path === "bookings") return json(await list(env, me, origin));
   if (method === "POST" && path === "bookings") return add(request, env, me, origin);
@@ -139,7 +135,6 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     const { day, time } = await body(request);
     if (!offers(await free(env, row, true), day, time)) throw new Refused(409, "taken");
     await setTime(env, row, day, time);
-    await env.DB.prepare("UPDATE asks SET done_at=? WHERE booking=? AND done_at IS NULL").bind(new Date().toISOString(), id).run();
     await write(env, me.email, "move", id, `${row.day ? `${row.day} ${row.time} ` : ""}${day} ${time}`);
     return json({ ok: true, calendar: await sync(env, id, origin) });
   }
@@ -195,33 +190,7 @@ async function list(env, me, origin) {
     const link = paid || b.by_hand ? `${origin}${linkTo({ ...b, bill_key })}` : null;
     return { ...b, ...(me.role === "owner" && { said }), paid, left, owed, due, link, payments: each.map(({ id, amount, method }) => ({ id, amount, method })), refunds: back.map(({ amount, state, reason, answer_by }) => ({ amount, state, reason, answer_by })) };
   });
-  const asks = (await env.DB.prepare("SELECT id, booking, days, times, earliest, note<>'' AS said, name, contact_kind, contact, lang, created_at, done_at FROM asks ORDER BY created_at DESC LIMIT 200").all()).results;
-  return { bookings, asks: asks.map(({ days, times, said, ...a }) => ({ ...a, days: JSON.parse(days), times: JSON.parse(times), ...(me.role === "owner" && { said }) })), role: me.role, calendar: site.booking.googleCalendar && connected(env), payment: site.payment, price: site.price * 100, keep: site.keep.messageDays };
-}
-
-async function aboutAsk(request, env, me, id, part) {
-  const { method } = request;
-  const row = await env.DB.prepare("SELECT booking, note FROM asks WHERE id=?").bind(id).first();
-  if (!row) throw new Refused(404, "not-found");
-  // The note is the client's own words, so it follows the rule of the booking message.
-  if (method === "GET" && part === "note") {
-    onlyOwner(me);
-    await write(env, me.email, "ask-note", row.booking);
-    return json({ message: row.note });
-  }
-  if (method === "POST" && part === "done") {
-    const { done } = await body(request);
-    if (typeof done !== "boolean") throw new Refused(400, "done");
-    await env.DB.prepare("UPDATE asks SET done_at=? WHERE id=?").bind(done ? new Date().toISOString() : null, id).run();
-    await write(env, me.email, done ? "ask-done" : "ask-open", row.booking);
-    return json({ ok: true });
-  }
-  if (method === "DELETE" && !part) {
-    await env.DB.prepare("DELETE FROM asks WHERE id=?").bind(id).run();
-    await write(env, me.email, "ask-erase");
-    return json({ ok: true });
-  }
-  throw new Refused(405, "method");
+  return { bookings, role: me.role, calendar: site.booking.googleCalendar && connected(env), payment: site.payment, price: site.price * 100, keep: site.keep.messageDays };
 }
 
 const transfer = (env, row, amount, attempt) =>
@@ -235,7 +204,7 @@ async function add(request, env, me, origin) {
   const data = await body(request);
   const d = details({ ...data, message: "", email: data.email || "none@none.none" });
   if (!data.email) d.email = "";
-  const { paid = 0, attempt, ask = null } = data;
+  const { paid = 0, attempt } = data;
   if (!isAttempt(attempt)) throw new Refused(400, "attempt");
   if (!Number.isInteger(paid) || paid < 0 || paid > site.price * 100 || (paid && paid < 100)) throw new Refused(400, "amount");
   if (byStripe && !d.email && paid < site.price * 100) throw new Refused(400, "email"); // Stripe sends the bill there
@@ -252,8 +221,6 @@ async function add(request, env, me, origin) {
     ),
   );
   if (paid) await transfer(env, row, paid, attempt);
-  // The request that led to this booking is answered, and from now on belongs to it.
-  if (isAttempt(ask)) await env.DB.prepare("UPDATE asks SET done_at=?, booking=COALESCE(booking, ?) WHERE id=?").bind(now, attempt, ask).run();
   await write(env, me.email, "add", attempt, `${data.day} ${data.time}`);
   if (paid) await write(env, me.email, "paid", attempt, String(paid));
   return json({ ok: true, id: attempt, calendar: await sync(env, attempt, origin) }, 201);
@@ -298,20 +265,6 @@ async function copyOf(env, ctx, me, row, origin) {
       "",
     );
   }
-  const digits = (phone) => phone.replace(/[^\d+]/g, "").replace(/^\+?66/, "0"); // people write the same number in many ways
-  const ids = new Set(results.map((b) => b.id));
-  const asks = (await env.DB.prepare("SELECT * FROM asks ORDER BY created_at").all()).results.filter((a) => ids.has(a.booking) || (a.contact_kind === "phone" && digits(a.contact) === digits(row.phone)) || (a.contact_kind === "email" && row.email && a.contact.toLowerCase() === row.email.toLowerCase()));
-  for (const a of asks)
-    lines.push(
-      `คำขอเวลาอื่น / Request for another time, ${at(a.created_at)}`,
-      `ชื่อ / Name: ${a.name}`,
-      `ติดต่อ / Contact: ${a.contact_kind} ${a.contact}`,
-      `วัน / Days (0 = Sunday): ${JSON.parse(a.days).join(", ") || "any"}`,
-      `ช่วงเวลา / Times: ${JSON.parse(a.times).join(", ") || "any"}`,
-      `ตั้งแต่ / From: ${a.earliest ?? "-"}`,
-      `ข้อความ / Note: ${!a.note ? "-" : me.role === "owner" ? a.note : "มีข้อความ โค้ชต้องเป็นคนดาวน์โหลดไฟล์นี้จึงจะเห็น / There is one. Only the coach can add it to this file."}`,
-      "",
-    );
   await write(env, me.email, "copy", row.id);
   ctx.waitUntil(note(env, "มีการดาวน์โหลดข้อมูลลูกค้า", `${me.email} ดาวน์โหลดข้อมูลของลูกค้าคนหนึ่ง ดูได้ที่ ${origin}/admin/#security`));
   return new Response("\ufeff" + lines.join("\r\n"), { headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": `attachment; filename="gentle-aura-${row.id.slice(0, 8)}.txt"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });

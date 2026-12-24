@@ -595,7 +595,7 @@ try {
     assert.equal((await ask("GET", "/api/times")).data.error, "calendar");
     google.blind = false;
   });
-  await step("clients can book to the last day offered, and no further", async () => {
+  await step("clients can book as far ahead as the setting says, and no further", async () => {
     const { days } = (await ask("GET", "/api/times")).data;
     const far = Date.now() + 7 * 3600e3 + booking.daysAhead * 864e5;
     const last = days.at(-1).day;
@@ -608,25 +608,6 @@ try {
     assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), day: last, time } })).status, 201);
     const beyond = new Date(far + 3 * 864e5).toISOString().slice(0, 10);
     assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), day: beyond, time } })).status, 409);
-  });
-  await step("someone whom no time suits can ask for another, without a booking or a payment", async () => {
-    const wish = { days: [6, 0, 9], times: ["evening", "night"], earliest: "", note: "หลัง 19:00", name: " มะลิ ", contact: "mali.line", consent: true, lang: "th" };
-    const send = (more, key) => ask("POST", "/api/asks", { body: { ...wish, ...more }, key });
-    const count = () => sql("SELECT * FROM asks").length;
-    assert.equal((await send({})).status, 201);
-    const [row] = sql("SELECT * FROM asks");
-    assert.deepEqual([row.days, row.times, row.earliest, row.note, row.name, row.contact_kind, row.contact, row.booking, row.done_at], ["[0,6]", '["evening"]', null, "หลัง 19:00", "มะลิ", "line", "mali.line", null, null]);
-    for (const [more, code] of [[{ days: [], times: [], note: " " }, "wish"], [{ name: "" }, "name"], [{ contact: "ab" }, "contact"], [{ consent: false }, "consent"], [{ earliest: "2020-01-01" }, "earliest"], [{ earliest: "2027-13-99" }, "earliest"], [{ note: "x".repeat(501) }, "note"]]) {
-      const reply = await send(more);
-      assert.deepEqual([reply.status, reply.data.error], [400, code]);
-    }
-    assert.equal((await send({ booking: crypto.randomUUID() }, "wrong")).status, 404, "a booking is only named by its owner");
-    assert.equal((await send({ website: "x" })).status, 200);
-    assert.equal(count(), 1, "nothing refused was kept");
-    visitor++;
-    assert.equal((await send({ contact: "+44 7700 900123" })).status, 201);
-    assert.equal((await send({ contact: "a@example.com" })).status, 201);
-    assert.deepEqual(sql("SELECT contact_kind FROM asks ORDER BY contact_kind").map((r) => r.contact_kind), ["email", "line", "phone"]);
   });
   await step("the booking list is closed without a sign-in", async () => {
     for (const path of ["/admin", "/admin/", "/admin/index.html", "/admin/api/bookings", `/admin/api/bookings/${a.id}/slip`]) assert.equal((await ask("GET", path)).status, 403, path);
@@ -797,6 +778,14 @@ try {
     assert.deepEqual([back.data.states, bank.refunds.size], [["succeeded"], before]);
     assert.equal((await listed(attempt)).left, site.price * 100 - 500000);
   });
+  await step("the coach can add a booking by hand further ahead than clients can book", async () => {
+    assert.ok((await api(staff, "GET", "calendar")).data.days.length > 360);
+    const far = (await api(staff, "GET", "times")).data.days.at(-1);
+    assert.ok(Date.parse(far.day) > Date.now() + (booking.daysAhead + 60) * 864e5, far.day);
+    const attempt = crypto.randomUUID();
+    assert.equal((await byHand({ day: far.day, time: far.times[0], attempt })).status, 201);
+    assert.equal((await api(staff, "DELETE", "bookings/" + attempt)).status, 200);
+  });
   if (byStripe) await step("someone added by hand can pay online, by transfer, or some of each", async () => {
     const want = await soonest();
     assert.equal((await byHand({ ...want, paid: 0 })).data.error, "email");
@@ -836,50 +825,6 @@ try {
     assert.equal(page.status, "expired");
     const row = await listed(b.id);
     assert.deepEqual([row.status, row.day, row.time, row.owed], ["confirmed", want.day, want.time, 0]);
-  });
-  await step("requests for another time: seen, answered, copied and erased, and the note is the coach's alone", async () => {
-    const ask = (more) => {
-      const a = { id: crypto.randomUUID(), days: "[6,0]", times: '["morning"]', note: "ข้อความในคำขอ", name: "ขอ เวลา", contact_kind: "phone", contact: "+66 89-999 9999", lang: "th", consent_at: new Date().toISOString(), created_at: new Date().toISOString(), ...more };
-      sql(`INSERT INTO asks (${Object.keys(a)}) VALUES (${Object.values(a).map((v) => `'${v}'`)})`);
-      return a.id;
-    };
-    const read = async (who, id) => (await api(who, "GET", "bookings")).data.asks.find((a) => a.id === id);
-    await api(staff, "POST", "people", { email: "manager@example.com" });
-    const manager = await signIn("manager@example.com");
-    const one = ask();
-    const seen = await read(staff, one);
-    assert.deepEqual([seen.days, seen.times, seen.said, seen.done_at], [[6, 0], ["morning"], 1, null]);
-    const plain = await read(manager, one);
-    assert.ok(plain.contact && !("said" in plain));
-    assert.ok(!JSON.stringify([seen, plain]).includes("ข้อความในคำขอ"));
-    assert.equal((await api(manager, "GET", `asks/${one}/note`)).data.error, "owner-only");
-    assert.equal((await api(staff, "GET", `asks/${one}/note`)).data.message, "ข้อความในคำขอ");
-    assert.equal((await api(staff, "GET", "security")).data.activity[0].what, "ask-note");
-    for (const [method, path] of [["GET", `asks/${one}/note`], ["POST", `asks/${one}/done`], ["DELETE", "asks/" + one]]) assert.equal((await api({}, method, path, method === "GET" ? undefined : {})).status, 403);
-    assert.equal((await api(manager, "POST", `asks/${one}/done`, { done: true })).status, 200);
-    assert.ok((await read(staff, one)).done_at);
-    await api(staff, "POST", `asks/${one}/done`, { done: false });
-    // A booking made from the request answers it, and the client's copy holds both.
-    const made = crypto.randomUUID();
-    ask({ id: crypto.randomUUID(), note: "อีกคำขอจากเบอร์เดียวกัน" });
-    assert.equal((await byHand({ ...(await soonest()), attempt: made, ask: one })).status, 201);
-    const after = await read(staff, one);
-    assert.ok(after.done_at && after.booking === made);
-    const copy = async (who) => new TextDecoder().decode((await api(who, "GET", `bookings/${made}/copy`)).data);
-    assert.match(await copy(staff), /อีกคำขอจากเบอร์เดียวกัน/, "the same number, written another way");
-    assert.match(await copy(staff), /Request for another time[^]*ข้อความในคำขอ/);
-    assert.ok(!(await copy(manager)).includes("ข้อความในคำขอ"));
-    // Someone who has a booking gets another time for it.
-    const two = ask({ booking: made });
-    const far = (await api(staff, "GET", "times")).data.days.at(-1);
-    assert.equal((await api(staff, "POST", `bookings/${made}/time`, { day: far.day, time: far.times[0] })).status, 200);
-    assert.ok((await read(staff, two)).done_at);
-    assert.equal((await api(staff, "DELETE", "asks/" + two)).status, 200);
-    assert.ok(!(await read(staff, two)));
-    assert.equal((await api(staff, "DELETE", "bookings/" + made)).status, 200);
-    assert.ok(!(await read(staff, one)), "erasing a client erases their requests");
-    assert.ok((await api(staff, "GET", "calendar")).data.days.length > 360, "as far ahead as a client can ask for");
-    sql("DELETE FROM asks WHERE contact='+66 89-999 9999'");
   });
   await step("what a client wrote is erased 30 days after the session, and the booking stays", async () => {
     const [soon, old] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -956,13 +901,6 @@ try {
     sql(`UPDATE bookings SET created_at='2020-01-01T00:00:00Z', day=CASE WHEN day IS NULL THEN NULL ELSE '2020-01-01' END, time=id, synced=status`);
     await night();
     assert.equal((await ask("GET", "/admin/api/bookings", staff)).data.bookings.length, 0);
-    // A request goes after its time, counted from the day hoped for when that is later.
-    const asks = () => sql("SELECT id FROM asks").length;
-    assert.equal(asks(), 3);
-    const long = ago(site.keep.askDays + 2);
-    sql(`UPDATE asks SET created_at='${long}', earliest=CASE contact_kind WHEN 'line' THEN '${ago(5).slice(0, 10)}' WHEN 'phone' THEN '${long.slice(0, 10)}' END`);
-    await night();
-    assert.equal(asks(), 1);
   });
   await step("too many tries in a minute are stopped", async () => {
     const answers = [];

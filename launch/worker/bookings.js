@@ -4,7 +4,7 @@ import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js
 import { workingTimes } from "./hours.js";
 import { bangkokDay, openTimes } from "./times.js";
 
-export const AHEAD = { noticeDays: 0, daysAhead: 366 }; // as far as a client can ask for
+export const AHEAD = { noticeDays: 0, daysAhead: 366 }; // the coach adds bookings from LINE by hand, often far ahead
 export const HOLD = 35 * 60e3; // how long a chosen time is kept for someone who has not paid; the site says 30 minutes
 
 export class Refused extends Error {
@@ -153,5 +153,5 @@ export async function note(env, subject, text) {
 export async function erase(env, rows) {
   const slips = rows.map((r) => r.slip).filter(Boolean);
   if (slips.length) await env.SLIPS.delete(slips);
-  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "payments WHERE booking=?", "refunds WHERE booking=?", "asks WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
+  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "payments WHERE booking=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
 }

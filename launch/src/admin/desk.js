@@ -70,19 +70,17 @@
     tell(text + late(done));
   };
   // Day and time, from what is really free. Clients see less: not today, and not as far ahead.
-  async function timePicker(ask) {
+  async function timePicker() {
     const { days } = await call("GET", "times");
     if (!days.length) return null;
-    const [best] = ask ? fitting(ask, days) : [];
-    const day = pick(days.map((d) => [d.day, say(d.day)]), best?.day);
+    const day = pick(days.map((d) => [d.day, say(d.day)]));
     const time = pick([]);
     (day.onchange = () => time.replaceChildren(...days.find((d) => d.day === day.value).times.map((x) => el("option", { value: x, textContent: x }))))();
-    if (best) time.value = best.time;
     return { fields: el("div", { className: "pair" }, field(t("วัน", "Day"), day), field(t("เวลาเริ่ม", "Start time"), time)), value: () => ({ day: day.value, time: time.value }) };
   }
   const noTimes = () => tell(t("ไม่มีเวลาว่าง เปิดเวลาเพิ่มในปฏิทินก่อน", "There are no open times. Open one in the calendar first."));
-  async function move(b, ask) {
-    const times = await timePicker(ask);
+  async function move(b) {
+    const times = await timePicker();
     if (!times) return noTimes();
     sheet({
       title: t("เปลี่ยนเวลา", "Change time"),
@@ -166,8 +164,8 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 60e3);
     tell(t("ดาวน์โหลดแล้ว ส่งให้ลูกค้าคนนี้เท่านั้น แล้วลบไฟล์ออกจากเครื่อง", "Downloaded. Send it only to this client, then delete the file from your device."));
   }
-  async function add(ask) {
-    const times = await timePicker(ask);
+  async function add() {
+    const times = await timePicker();
     if (!times) return noTimes();
     const attempt = crypto.randomUUID();
     const input = (type, autocomplete = "off") => el("input", { type, autocomplete, maxLength: type === "tel" ? 20 : 120 });
@@ -178,16 +176,9 @@
     const part = field(t("เงินที่เข้าบัญชีแล้ว (บาท)", "Money in your account (THB)"), sum);
     (paid.onchange = () => (part.hidden = paid.value !== "part"))();
     const consent = el("input", { type: "checkbox" });
-    if (ask) {
-      const [one, ...more] = ask.name.trim().split(/\s+/);
-      [first.value, last.value, lang.value] = [one, more.join(" "), ask.lang];
-      if (ask.contact_kind !== "line") (ask.contact_kind === "phone" ? phone : email).value = ask.contact;
-    }
     sheet({
       title: t("เพิ่มการจอง", "Add a booking"),
       body: [
-        ask && p(t("ขอไว้: ", "Asked for: ") + wishes(ask)),
-        ask?.contact_kind === "line" && p("LINE: " + ask.contact),
         times.fields,
         el("div", { className: "pair" }, field(t("ชื่อ", "First name"), first), field(t("นามสกุล", "Last name"), last)),
         field(t("เบอร์โทร", "Phone"), phone),
@@ -201,7 +192,7 @@
       go: async () => {
         const satang = paid.value === "all" ? data.price : paid.value === "part" ? Math.round(sum.value * 100) : 0;
         if (paid.value === "part" && !satang) throw new Error("amount");
-        const done = await call("POST", "bookings", { ...times.value(), first: first.value, last: last.value, phone: phone.value, email: email.value.trim(), lang: lang.value, paid: satang, consent: consent.checked, attempt, ...(ask && { ask: ask.id }) });
+        const done = await call("POST", "bookings", { ...times.value(), first: first.value, last: last.value, phone: phone.value, email: email.value.trim(), lang: lang.value, paid: satang, consent: consent.checked, attempt });
         await after(t("เพิ่มแล้ว", "Added."), done);
         const made = data.bookings.find((b) => b.id === done.id);
         if (made) message(made, made.owed ? "pay" : "sure");
@@ -210,72 +201,7 @@
     });
   }
 
-  // ---- Clients whom no free time suits, and what they asked for ----
-  const parts = { morning: ["เช้า", "morning"], afternoon: ["บ่าย", "afternoon"], evening: ["เย็น", "evening"] };
-  const partOf = (time) => (time < "12:00" ? "morning" : time < "17:00" ? "afternoon" : "evening");
   const weekday = (d, style = "long") => new Date(Date.UTC(2026, 1, 1 + d)).toLocaleDateString(inLang(desk.lang), { timeZone: "UTC", weekday: style });
-  const wishes = (a) =>
-    [
-      a.days.length ? a.days.map((d) => weekday(d)).join(", ") : t("วันไหนก็ได้", "any day"),
-      a.times.length ? a.times.map((x) => t(...(parts[x] ?? [x, x]))).join(", ") : t("เวลาไหนก็ได้", "any time"),
-      a.earliest && t("ตั้งแต่ ", "from ") + say(a.earliest, desk.lang, { weekday: undefined, year: "numeric" }),
-    ].filter(Boolean).join(t(" / ", " / "));
-  // Free times that match, the soonest of each day first.
-  const fitting = (a, days) =>
-    days
-      .filter((d) => (!a.earliest || d.day >= a.earliest) && (!a.days.length || a.days.includes(new Date(d.day + "T00:00:00Z").getUTCDay())))
-      .flatMap((d) => d.times.filter((x) => !a.times.length || a.times.includes(partOf(x))).slice(0, 1).map((time) => ({ day: d.day, time })));
-  async function answer(a) {
-    const found = fitting(a, (await call("GET", "times")).days).slice(0, 3);
-    const list = found.map((x) => "- " + when(x, a.lang)).join("\n");
-    const hello = a.lang === "en" ? `Hello ${a.name}, thank you for asking Gentle Aura for another time.` : `สวัสดีค่ะ${called({ first: a.name }, "คุณ")} ขอบคุณที่แจ้งวันเวลาที่สะดวกไว้กับ Gentle Aura นะคะ`;
-    const text = el("textarea", { rows: 9, value: hello + "\n\n" + (found.length ? (a.lang === "en" ? `Kaew can see you at one of these times (Bangkok time):\n${list}\n\nWhich one suits you?` : `แก้วว่างตามเวลานี้ค่ะ\n${list}\n\nสะดวกเวลาไหนบอกได้เลยนะคะ`) : a.lang === "en" ? "Which day and time would suit you best?" : "สะดวกวันและเวลาไหนที่สุดคะ") });
-    sheet({
-      title: t(called({ first: a.name }, "ตอบ"), `Reply to ${a.name}`),
-      body: [
-        p((a.contact_kind === "line" ? "LINE: " : "") + a.contact),
-        found.length ? null : p(t("ยังไม่มีเวลาว่างที่ตรงกับที่ขอ เปิดเวลาเพิ่มได้ในปฏิทิน", "No free time matches yet. You can open one in the calendar."), "tbc"),
-        field(t("ข้อความ แก้ได้ก่อนคัดลอก", "Message, which you can change"), text, found.length ? t("เวลาเหล่านี้ยังไม่ได้กันไว้ให้ จนกว่าจะเพิ่มการจอง", "These times are not held until you add the booking.") : ""),
-      ],
-      act: t("คัดลอก", "Copy"),
-      go: async () => {
-        await navigator.clipboard.writeText(text.value).catch(() => (text.select(), document.execCommand("copy")));
-        tell(t("คัดลอกแล้ว", "Copied."));
-      },
-    });
-  }
-  const book = (a) => {
-    const b = data.bookings.find((x) => x.id === a.booking && x.status !== "cancelled");
-    return b ? move(b, a) : add(a);
-  };
-  const readAsk = async (a) => {
-    const { message } = await call("GET", `asks/${a.id}/note`);
-    sheet({ title: t(called({ first: a.name }, "ข้อความจาก"), `${a.name} wrote`), body: [p(message, "said"), p(t("คุณเห็นคนเดียว และการเปิดอ่านถูกจดไว้", "Only you can see this. Opening it is written down."), "small")] });
-  };
-  function askCard(a) {
-    const b = data.bookings.find((x) => x.id === a.booking);
-    return el(
-      "li",
-      { id: safeName(a.id) },
-      el("div", { className: "head" }, el("h3", { textContent: a.name }), el("span", { className: "state", textContent: a.done_at ? t("จัดการแล้ว", "Done") : t("รอคำตอบ", "Waiting for an answer") })),
-      p(wishes(a), "at"),
-      el("p", {}, a.contact_kind === "line" ? "LINE: " + a.contact : el("a", { href: (a.contact_kind === "phone" ? "tel:" : "mailto:") + a.contact, textContent: a.contact })),
-      p(t("ส่งมาเมื่อ", "Sent ") + clock(Date.parse(a.created_at)) + (b?.paid ? t(" จ่ายเงินแล้ว ", ", has paid ") + baht(b.paid) : "")),
-      el(
-        "div",
-        { className: "acts" },
-        !a.done_at && act(b && b.status !== "cancelled" ? t("เลือกเวลาให้", "Choose a time") : t("เพิ่มการจอง", "Add the booking"), "btn small", () => book(a)),
-        !a.done_at && act(t("ข้อความตอบ", "Reply"), "quiet", () => answer(a)),
-        a.said ? act(t("อ่านข้อความจากลูกค้า", "Read their message"), "quiet", () => readAsk(a)) : null,
-        act(a.done_at ? t("เปิดคำขออีกครั้ง", "Open it again") : t("จัดการแล้ว", "Mark as done"), "quiet", async () => {
-          await call("POST", `asks/${a.id}/done`, { done: !a.done_at });
-          await after(t("บันทึกแล้ว", "Saved."));
-        }),
-        act(t("ลบข้อมูล", "Erase"), "quiet", () =>
-          sheet({ title: t("ลบคำขอนี้ถาวรไหม", "Erase this request for good?"), body: [p(a.name), p(t("ชื่อ ช่องทางติดต่อ และข้อความจะหายไป กู้คืนไม่ได้", "The name, contact and message go. They cannot be brought back."))], act: t("ลบถาวร", "Erase for good"), close: t("ไม่ลบ", "Keep it"), danger: true, go: async () => after(t("ลบแล้ว", "Erased."), await call("DELETE", "asks/" + a.id)) })),
-      ),
-    );
-  }
 
   // ---- One booking ----
   const states = () => ({
@@ -353,30 +279,21 @@
   let open = "next";
   let search = "";
   function bookingsPage() {
-    const waiting = data.asks.filter((a) => !a.done_at).length;
-    const asked = ["asks", ["ขอเวลาอื่น", "Asked for a time"], null, () => true];
-    const shown = [asked, ...groups].filter(([, , has, always]) => always?.() || data.bookings.some(has));
-    shown.splice(1, 0, ...shown.splice(0, 1));
+    const shown = groups.filter(([, , has, always]) => always?.() || data.bookings.some(has));
     if (!shown.some(([key]) => key === open)) open = "next";
     const list = el("ul", { className: "cards" });
     const tabs = el("div", { className: "tabs", role: "group", ariaLabel: t("เลือกรายการที่จะดู", "Choose what to see") });
     const fill = () => {
-      if (open === "asks" && !search.trim()) {
-        tabs.hidden = false;
-        const asks = data.asks.toSorted((a, b) => !!a.done_at - !!b.done_at || a.created_at.localeCompare(b.created_at));
-        return list.replaceChildren(...(asks.length ? asks.map(askCard) : [el("li", {}, p(t("ยังไม่มีใครขอเวลาอื่น", "Nobody has asked for another time.")))]));
-      }
       const word = search.trim().toLowerCase();
       const digits = word.replace(/\D/g, "");
       const has = word ? (b) => name(b).toLowerCase().includes(word) || b.email.toLowerCase().includes(word) || (digits.length > 2 && b.phone.includes(digits)) : shown.find(([key]) => key === open)[2];
       const back = !word && ["past", "off", "half"].includes(open) ? -1 : 1;
       const found = data.bookings.filter(has).sort((a, b) => back * ((a.day ?? "") + a.time).localeCompare((b.day ?? "") + b.time));
       tabs.hidden = !!word;
-      const asks = word ? data.asks.filter((a) => a.name.toLowerCase().includes(word) || a.contact.toLowerCase().includes(word)) : [];
-      list.replaceChildren(...(found.length + asks.length ? [...asks.map(askCard), ...found.map(card)] : [el("li", {}, p(word ? t("ไม่พบ", "Nothing found") : t("ไม่มีรายการ", "Nothing here")))]));
+      list.replaceChildren(...(found.length ? found.map(card) : [el("li", {}, p(word ? t("ไม่พบ", "Nothing found") : t("ไม่มีรายการ", "Nothing here")))]));
     };
     tabs.append(...shown.map(([key, label, has]) => {
-      const node = button(`${t(...label)} ${has ? data.bookings.filter(has).length : waiting}`, "", () => {
+      const node = button(`${t(...label)} ${data.bookings.filter(has).length}`, "", () => {
         open = key;
         for (const other of tabs.children) other.ariaPressed = String(other === node);
         fill();
@@ -395,7 +312,7 @@
   const top = (title, ...more) => el("div", { className: "top" }, el("h1", { textContent: title }), more);
   const goTo = (b) => {
     search = "";
-    open = b.contact_kind ? "asks" : groups.find(([key, , has]) => key !== "owing" && has(b))?.[0] ?? "next";
+    open = groups.find(([key, , has]) => key !== "owing" && has(b))?.[0] ?? "next";
     location.hash === "#bookings" ? show() : (location.hash = "bookings");
     goTo.id = b.id;
   };
@@ -409,13 +326,11 @@
     const jobs = data.bookings.flatMap((b) => {
       const row = (text, more, kind, label, run) => [{ sort: b.due ?? 0, node: el("li", {}, el("div", {}, el("b", { textContent: text }), el("small", { textContent: more })), act(label, kind, run)) }];
       if (b.status === "booked") return row(t(`ตรวจสลิปของ${b.first}`, `Check ${b.first}'s slip`), when(b), "btn small", t("เปิดดู", "Open"), () => goTo(b));
-      if (b.status === "paid" && data.asks.some((x) => x.booking === b.id && !x.done_at)) return []; // their request is in the list already
       if (b.status === "paid") return row(t(`${b.first}จ่ายแล้ว แต่ยังไม่มีเวลานัด`, `${b.first} has paid but has no time`), t("เวลาเดิมมีคนจองไปก่อน", "The first time was taken"), "btn small", t("เลือกเวลาให้", "Choose a time"), () => move(b));
       if (b.refunds.at(-1)?.state === "failed") return row(t(`คืนเงินให้${b.first}ไม่สำเร็จ`, `The refund to ${b.first} failed`), baht(b.refunds.at(-1).amount), "btn small", t("เปิดดู", "Open"), () => goTo(b));
       if (isNext(b) && b.owed > 0 && (b.by_hand && !b.paid ? true : !b.due || b.due - Date.now() < 4 * 864e5)) return row(t(`${b.first}ยังค้าง ${baht(b.owed)}`, `${b.first} still owes ${baht(b.owed)}`), due(b), "btn small", t("ข้อความเตือน", "Reminder"), () => message(b, "pay"));
       return [];
     }).sort((a, b) => a.sort - b.sort).map((x) => x.node);
-    for (const a of data.asks) if (!a.done_at) jobs.push(el("li", {}, el("div", {}, el("b", { textContent: t(`${a.name}ขอเวลาอื่น`, `${a.name} asked for another time`) }), el("small", { textContent: wishes(a) })), act(t("เปิดดู", "Open"), "btn small", () => goTo(a))));
     return [
       top(say(today()), act(t("เพิ่มการจอง", "Add a booking"), "btn small", () => add())),
       el(
@@ -554,10 +469,6 @@
     "slot-open": t("เปิดเวลา", "opened a time"),
     "slot-close": t("ปิดเวลา", "closed a time"),
     off: t("เพิ่มวันหยุด", "added days off"),
-    "ask-note": t("เปิดอ่านข้อความในคำขอเวลา", "read the message in a time request"),
-    "ask-done": t("จัดการคำขอเวลาแล้ว", "marked a time request as done"),
-    "ask-open": t("เปิดคำขอเวลาอีกครั้ง", "opened a time request again"),
-    "ask-erase": t("ลบคำขอเวลา", "erased a time request"),
     "off-end": t("เอาวันหยุดออก", "removed days off"),
   });
   function line(a) {

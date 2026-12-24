@@ -1,6 +1,5 @@
 import site from "../site.json";
 import { backOffice, tidy } from "./admin/index.js";
-import { forgetAsks, keepAsk, wishes } from "./asks.js";
 import { body, claim, details, erase, free, hash, hold, HOLD, json, linkTo, log, note, offers, Refused, secure, setTime, sync, tellBooked } from "./bookings.js";
 import { connected, dropEvent } from "./calendar.js";
 import { byStripe, catchUp, freshReceipt, hear, moneyOf, paymentPage, readMessage, standing } from "./stripe.js";
@@ -67,18 +66,6 @@ async function client(request, env, ctx, path) {
     );
     log("registered", { id });
     return json({ id, key, bill }, 201);
-  }
-
-  // None of the free times suit them. Nothing is booked or paid; the coach writes back.
-  if (method === "POST" && path === "/api/asks") {
-    const data = await body(request);
-    if (data.website) return json({ ok: true });
-    const wish = wishes(data, Date.now());
-    const paid = data.booking ? await own(request, env, String(data.booking)) : null;
-    await keepAsk(env, wish, data.lang, paid?.id ?? null);
-    log("asked for another time");
-    ctx.waitUntil(note(env, "มีลูกค้าขอวันหรือเวลาอื่น", `มีลูกค้าที่เวลาว่างบนเว็บยังไม่ลงตัว ดูวันที่สะดวกและช่องทางติดต่อได้ที่ ${origin}/admin/`));
-    return json({ ok: true }, 201);
   }
 
   // The client's private page. It shows no name or contact details, in case the link is passed on.
@@ -252,7 +239,6 @@ export default {
     for (const row of results) if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
     await erase(env, results);
     await forgetOld(env, bangkokDay(now, -site.keep.visitDays));
-    await forgetAsks(env, bangkokDay(now, -site.keep.askDays));
     // What a client wrote is for preparing the session, so it goes long before the rest.
     await env.DB.prepare("UPDATE bookings SET message='' WHERE message<>'' AND (day < ? OR (day IS NULL AND status='cancelled'))").bind(bangkokDay(now, -site.keep.messageDays)).run();
     await tidy(env, now);
