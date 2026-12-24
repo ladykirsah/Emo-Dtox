@@ -5,6 +5,7 @@ import { byStripe, closePage, giveBack, hear, leftOver, paymentPage, pendingRefu
 import { bangkokDay, openTimes } from "./times.js";
 
 const SLIP_LIMIT = 8 * 1024 * 1024;
+const HOLD = 35 * 60e3; // how long a chosen time is kept for someone who has not paid; the site says 30 minutes
 
 class Refused extends Error {
   constructor(status, code) {
@@ -54,11 +55,16 @@ async function own(request, env, id) {
   return row;
 }
 
-// Free means: a working time, not booked here, and clear in the coach's calendar.
+// Free means: a working time, not booked or held here, and clear in the coach's calendar.
+// A client's own unpaid hold does not stand in their way, even if they start again in a new tab.
 // If the calendar cannot be read we offer nothing, rather than a time that may be taken.
-async function free(env) {
+async function free(env, me = {}) {
   const now = Date.now();
-  const { results } = await env.DB.prepare("SELECT day, time FROM bookings WHERE day >= ? AND status <> 'cancelled'").bind(bangkokDay(now)).all();
+  const { results } = await env.DB.prepare(
+    "SELECT day, time FROM bookings WHERE day >= ? AND status <> 'cancelled' AND id IS NOT ? AND NOT (status = 'started' AND (hold < ? OR (phone IS ? AND email IS ?)))",
+  )
+    .bind(bangkokDay(now), me.id ?? null, now, me.phone ?? null, me.email ?? null)
+    .all();
   const days = openTimes(site.booking, now, results);
   if (!site.booking.googleCalendar) return days;
   try {
@@ -70,11 +76,58 @@ async function free(env) {
   }
 }
 
+const offers = (days, day, time) => days.some((d) => d.day === day && d.times.includes(time));
+
+// Takes a time for one booking, together with whatever else that change writes down. Times whose hold
+// has run out are let go first, and so are other unpaid holds of the same person.
+async function claim(env, me, statement) {
+  const letGo = env.DB.prepare("UPDATE bookings SET want=day || ' ' || time, day=NULL, time=NULL, hold=NULL WHERE status='started' AND day IS NOT NULL AND id IS NOT ? AND (hold < ? OR (phone IS ? AND email IS ?))").bind(me.id, Date.now(), me.phone, me.email);
+  try {
+    return (await env.DB.batch([letGo, statement]))[1].meta.changes > 0;
+  } catch (error) {
+    if (String(error).includes("UNIQUE")) throw new Refused(409, "taken");
+    throw error;
+  }
+}
+
+// Keeps a time for someone who has not paid yet.
+async function hold(env, row, day, time) {
+  if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
+  // A payment page may already be open for longer than this hold, so never shorten one.
+  const until = Date.now() + HOLD;
+  const done = await claim(env, row, env.DB.prepare("UPDATE bookings SET day=?, time=?, want=NULL, hold=MAX(COALESCE(hold, 0), ?) WHERE id=? AND status='started'").bind(day, time, until, row.id));
+  if (!done) throw new Refused(409, "changed");
+}
+
+// Once the money or the slip is here, the held time becomes an appointment. If the hold had already run out,
+// the client still gets the time when nobody else took it. Otherwise they choose again without paying again.
+// Safe to call twice: Stripe's message and the client's return often arrive together.
+async function secure(env, ctx, id, origin) {
+  const read = () => env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first();
+  const row = await read();
+  const [day, time] = row?.day ? [row.day, row.time] : (row?.want?.split(" ") ?? []);
+  if (row?.status !== "paid" || !day) return row;
+  try {
+    if (!(row.day && row.hold >= Date.now()) && !offers(await free(env, row), day, time)) throw new Refused(409, "taken");
+    await setTime(env, row, day, time);
+    log("time booked", { id });
+    ctx.waitUntil(Promise.all([sync(env, id, origin), tellBooked(env, row, day, time, origin)]));
+  } catch (error) {
+    if (!["taken", "changed"].includes(error.code)) throw error;
+    if (error.code === "taken") {
+      const { meta } = await env.DB.prepare("UPDATE bookings SET day=NULL, time=NULL, hold=NULL, want=NULL WHERE id=? AND status='paid' AND day IS ? AND want IS ?").bind(id, row.day, row.want).run();
+      if (meta.changes) ctx.waitUntil(note(env, "ชำระแล้ว แต่เวลาที่เลือกไม่ว่างแล้ว", `มีลูกค้าชำระเงินหลังหมดเวลาที่กันไว้ และเวลานั้นมีคนจองไปแล้ว ลูกค้าเลือกเวลาใหม่ได้เองบนเว็บ หรือเลือกให้ได้ที่ ${origin}/admin/`));
+    }
+  }
+  return read();
+}
+const tellBooked = (env, row, day, time, origin) => note(env, `จองใหม่: ${day} ${time}`, `มีการจองใหม่ วันที่ ${day} เวลา ${time}\n${row.payment ? "ชำระเงินผ่าน Stripe แล้ว ดูได้ที่" : "ดูสลิปและยืนยันได้ที่"} ${origin}/admin/`);
+
 // Brings the calendar in line with a booking. If Google is down the nightly run tries again.
 async function sync(env, id, origin) {
   if (!site.booking.googleCalendar || !connected(env)) return false;
   const row = await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first();
-  if (!row?.day) return true;
+  if (!row?.day || row.status === "started") return true; // a hold is not an appointment yet
   try {
     await (row.status === "cancelled" ? dropEvent(env, row) : putEvent(env, row, site.booking.length, origin));
     await env.DB.prepare("UPDATE bookings SET synced=status WHERE id=?").bind(id).run();
@@ -96,7 +149,11 @@ function pictureType(b) {
 
 async function client(request, env, ctx, path) {
   const { method } = request;
-  if (method === "GET" && path === "/api/times") return json({ days: await free(env) });
+  const { origin, searchParams } = new URL(request.url);
+  if (method === "GET" && path === "/api/times") {
+    const mine = searchParams.get("booking"); // so that a client going back still sees the time held for them
+    return json({ days: await free(env, mine ? await own(request, env, mine) : {}) });
+  }
 
   const who = request.headers.get("CF-Connecting-IP") ?? "local";
   if (!(await env.LIMIT.limit({ key: who })).success) throw new Refused(429, "slow-down");
@@ -108,9 +165,14 @@ async function client(request, env, ctx, path) {
     const id = crypto.randomUUID();
     const key = crypto.randomUUID() + crypto.randomUUID();
     const now = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO bookings (id, key_hash, first, last, phone, email, message, lang, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .bind(id, await hash(key), d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", now, now)
-      .run();
+    if (!offers(await free(env, d), data.day, data.time)) throw new Refused(409, "taken");
+    await claim(
+      env,
+      { ...d, id },
+      env.DB.prepare("INSERT INTO bookings (id, key_hash, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+        id, await hash(key), d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
+      ),
+    );
     log("registered", { id });
     return json({ id, key }, 201);
   }
@@ -121,22 +183,32 @@ async function client(request, env, ctx, path) {
 
   if (method === "PUT" && !part) {
     if (!["started", "paid"].includes(row.status)) throw new Refused(409, "already-booked");
-    const d = details(await body(request));
+    const data = await body(request);
+    const d = details(data);
+    if (row.status === "started") await hold(env, { ...row, ...d }, data.day, data.time);
     await env.DB.prepare("UPDATE bookings SET first=?, last=?, phone=?, email=?, message=? WHERE id=?").bind(d.first, d.last, d.phone, d.email, d.message, id).run();
     return json({ ok: true });
   }
 
   if (part === "pay" && byStripe) {
-    const { origin } = new URL(request.url);
     let answer;
     if (method === "GET") answer = await standing(env, row);
     else if (method === "POST") {
       if (row.status === "cancelled") throw new Refused(409, "already-booked");
-      if (!row.payment && !(await free(env)).length) throw new Refused(409, "full"); // never take money without a time to offer
-      answer = await paymentPage(env, row, origin);
+      // Never take money without a time. If the hold has run out, take the same time again or say it is gone,
+      // but first ask Stripe, in case the money is already there.
+      const late = row.status === "started" && !(row.day && row.hold >= Date.now());
+      if (late) answer = await standing(env, row);
+      if (!["paid", "waiting"].includes(answer?.state)) {
+        if (late) await hold(env, row, ...(row.day ? [row.day, row.time] : (row.want?.split(" ") ?? [])));
+        answer = await paymentPage(env, row, origin);
+      }
+      // Keep the time a little longer than Stripe keeps the page open.
+      if (answer.closes) await env.DB.prepare("UPDATE bookings SET hold=MAX(COALESCE(hold, 0), ?) WHERE id=? AND status='started'").bind(answer.closes + 2 * 60e3, id).run();
     } else throw new Refused(405, "method");
-    const receipt = answer.state === "paid" ? (await env.DB.prepare("SELECT receipt FROM bookings WHERE id=?").bind(id).first())?.receipt : undefined;
-    return json({ state: answer.state, url: method === "POST" ? answer.url : undefined, receipt });
+    if (answer.state !== "paid") return json({ state: answer.state, url: method === "POST" ? answer.url : undefined });
+    const now = await secure(env, ctx, id, origin);
+    return json({ state: "paid", receipt: now.receipt, day: now.day, time: now.time });
   }
 
   if (method === "PUT" && part === "slip" && !byStripe) {
@@ -152,17 +224,18 @@ async function client(request, env, ctx, path) {
     await env.DB.prepare("UPDATE bookings SET slip=?, status='paid' WHERE id=?").bind(name, id).run();
     if (row.slip) await env.SLIPS.delete(row.slip);
     log("slip received", { id });
-    return json({ ok: true });
+    const now = await secure(env, ctx, id, origin);
+    return json({ ok: true, day: now.day, time: now.time });
   }
 
+  // Only for someone whose payment arrived after their time was gone.
   if (method === "POST" && part === "time") {
     if (row.status !== "paid") throw new Refused(409, row.status !== "started" ? "already-booked" : byStripe ? "not-paid" : "no-slip");
     const { day, time } = await body(request);
-    if (!(await free(env)).some((d) => d.day === day && d.times.includes(time))) throw new Refused(409, "taken");
+    if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
     await setTime(env, row, day, time);
     log("time booked", { id });
-    const { origin } = new URL(request.url);
-    ctx.waitUntil(Promise.all([sync(env, id, origin), note(env, `จองใหม่: ${day} ${time}`, `มีการจองใหม่ วันที่ ${day} เวลา ${time}\n${row.payment ? "ชำระเงินผ่าน Stripe แล้ว ดูได้ที่" : "ดูสลิปและยืนยันได้ที่"} ${origin}/admin/`)]));
+    ctx.waitUntil(Promise.all([sync(env, id, origin), tellBooked(env, row, day, time, origin)]));
     return json({ ok: true, day, time });
   }
   throw new Refused(405, "method");
@@ -171,14 +244,8 @@ async function client(request, env, ctx, path) {
 // Money that Stripe has confirmed makes the appointment firm. A slip still waits for the coach.
 async function setTime(env, row, day, time) {
   const status = row.status !== "paid" ? row.status : row.payment ? "confirmed" : "booked";
-  let done;
-  try {
-    done = await env.DB.prepare("UPDATE bookings SET day=?, time=?, status=?, synced=NULL WHERE id=? AND status=? AND day IS ? AND time IS ?").bind(day, time, status, row.id, row.status, row.day, row.time).run();
-  } catch (error) {
-    if (String(error).includes("UNIQUE")) throw new Refused(409, "taken");
-    throw error;
-  }
-  if (!done.meta.changes) throw new Refused(409, "changed"); // someone else changed this booking a moment ago
+  const done = await claim(env, row, env.DB.prepare("UPDATE bookings SET day=?, time=?, status=?, hold=NULL, want=NULL, synced=NULL WHERE id=? AND status=? AND day IS ? AND time IS ?").bind(day, time, status, row.id, row.status, row.day, row.time));
+  if (!done) throw new Refused(409, "changed"); // someone else changed this booking a moment ago
 }
 
 // Notes to the coach hold no name or contact details; those stay behind the sign-in.
@@ -201,7 +268,8 @@ async function fromStripe(request, env, ctx, origin) {
   } catch {
     throw new Refused(400, "signature");
   }
-  const failed = await hear(env, event);
+  const { paid, failed } = await hear(env, event);
+  if (paid) await secure(env, ctx, paid, origin);
   if (failed) ctx.waitUntil(note(env, "คืนเงินไม่สำเร็จ", `มีการคืนเงินที่ไม่สำเร็จ เงินกลับเข้าบัญชี Stripe แล้ว ดูได้ที่ ${origin}/admin/`));
   return json({ received: true });
 }
@@ -225,13 +293,15 @@ async function admin(request, env, path) {
   const { method } = request;
   if (method === "GET" && path === "/admin/api/bookings") {
     const { results } = await env.DB.prepare(
-      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, payment, amount, method, receipt, day, time, created_at, day IS NULL OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
+      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, payment, amount, method, receipt, day, time, hold, want, created_at, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
     ).all();
     const refunds = Map.groupBy((await env.DB.prepare("SELECT id, booking, amount, state, reason, answer_by, created_at FROM refunds ORDER BY created_at").all()).results, (r) => r.booking);
-    const bookings = results.map(({ payment, ...b }) => {
+    const bookings = results.map(({ payment, hold: until, want, ...b }) => {
       const mine = refunds.get(b.id) ?? [];
       const left = leftOver({ ...b, payment }, mine);
       const fair = suggested({ ...b, payment }, site.refunds, Date.now());
+      // An unpaid booking has no appointment, only the time the client wants and perhaps still holds.
+      if (b.status === "started") Object.assign(b, { wants: b.day ? { day: b.day, time: b.time } : want && { day: want.split(" ")[0], time: want.split(" ")[1] }, held: !!b.day && until >= Date.now(), day: null, time: null });
       return { ...b, stripe: !!payment, refunds: mine.map(({ booking, ...r }) => r), left, suggested: fair === null ? null : Math.min(fair, left) };
     });
     return json({ bookings, calendar: site.booking.googleCalendar && connected(env), payment: site.payment });
@@ -256,7 +326,7 @@ async function admin(request, env, path) {
   if (method === "POST" && part === "time") {
     if (!["paid", "booked", "confirmed"].includes(row.status)) throw new Refused(409, "status");
     const { day, time } = await body(request);
-    if (!(await free(env)).some((d) => d.day === day && d.times.includes(time))) throw new Refused(409, "taken");
+    if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
     await setTime(env, row, day, time);
     log("time changed", { id });
     return json({ ok: true, calendar: await sync(env, id, new URL(request.url).origin) });
@@ -321,10 +391,10 @@ export default {
   // The privacy policy quotes the same number of days.
   async scheduled(_event, env) {
     const now = Date.now();
-    const late = await env.DB.prepare("SELECT id FROM bookings WHERE day >= ? AND synced IS NOT status LIMIT 50").bind(bangkokDay(now)).all();
+    const late = await env.DB.prepare("SELECT id FROM bookings WHERE day >= ? AND status <> 'started' AND synced IS NOT status LIMIT 50").bind(bangkokDay(now)).all();
     for (const { id } of late.results) await sync(env, id, site.url ?? "");
     const { results } = await env.DB.prepare(
-      "SELECT * FROM bookings WHERE created_at < CASE WHEN slip IS NULL AND payment IS NULL THEN ? ELSE ? END AND (day IS NULL OR day < ?) LIMIT 500",
+      "SELECT * FROM bookings WHERE CASE WHEN slip IS NULL AND payment IS NULL THEN created_at < ? ELSE created_at < ? AND (day IS NULL OR day < ?) END LIMIT 500",
     )
       .bind(new Date(now - site.keep.unfinishedDays * 864e5).toISOString(), new Date(now - site.keep.finishedDays * 864e5).toISOString(), bangkokDay(now, -site.keep.finishedDays))
       .all();

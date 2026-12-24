@@ -277,13 +277,25 @@
         <p class="cost"><span data-en="Private session, about 3 hours">เซสชันส่วนตัว ประมาณ 3 ชั่วโมง</span> <strong>{{price}}</strong></p>
         <div class="stepper"><div class="rail" id="stepRail"><i></i><b></b></div>
         <ol id="steps">
-          <li aria-current="step" data-en="Register">ลงทะเบียน</li>
+          <li aria-current="step" data-en="Time">เลือกเวลา</li>
+          <li data-en="Details">ข้อมูลของคุณ</li>
           <li data-en="Pay">ชำระเงิน</li>
-          <li data-en="Book">จองเวลา</li>
         </ol></div>
 
-        <form id="f1" novalidate aria-labelledby="f1-h">
-          <h3 class="skip" id="f1-h" tabindex="-1" data-en="Your details">ข้อมูลของคุณ</h3>
+        <form id="f3" novalidate>
+          <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
+          <div id="pickBody">
+            <p class="sub" id="unsure"><span data-en="Not sure about the date and time yet? Pick one slot, then message Coach Kaew on">ถ้ายังไม่แน่ใจเรื่องวันและเวลา เลือกไว้ก่อนหนึ่งเวลา แล้วทักโค้ชแก้วทาง</span> {{lineOA}}</p>
+            <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
+            <fieldset id="timesBox" hidden><legend data-en="Start time (Bangkok)">เวลาเริ่ม</legend><div class="picks" id="times"></div></fieldset>
+          </div>
+          <div class="err" id="pick-e" role="alert"></div>
+          <div class="go"><button class="btn" id="pickGo" data-en="Continue to your details">ไปกรอกข้อมูล</button></div>
+        </form>
+
+        <form id="f1" novalidate hidden>
+          <h3 tabindex="-1" data-en="Your details">ข้อมูลของคุณ</h3>
+          <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b></p>
           <div class="fields">
             <div class="field"><input id="first" placeholder=" " autocomplete="given-name" required aria-describedby="first-e"><label for="first" data-en="First name">ชื่อ</label><div class="err" id="first-e"></div></div>
             <div class="field"><input id="last" placeholder=" " autocomplete="family-name" required aria-describedby="last-e"><label for="last" data-en="Last name">นามสกุล</label><div class="err" id="last-e"></div></div>
@@ -295,28 +307,29 @@
           <div class="check"><input id="consent" type="checkbox" required aria-describedby="consent-e"><label for="consent" data-en="I agree that my details may be used to contact me and arrange this session.">ยินยอมให้ใช้ข้อมูลนี้เพื่อติดต่อและนัดหมายเซสชันเท่านั้น</label></div>
           <div class="err" id="consent-e"></div>
           <p class="policy">{{policyLink}}</p>
-          <p class="soonest" id="soonest" role="status"></p>
           <div class="err" id="f1-e" role="alert"></div>
-          <div class="go"><button class="btn" data-en="Continue to payment">ไปที่การชำระเงิน</button></div>
+          <div class="go"><button class="quiet" type="button" data-back="0" data-en="Change the time">เปลี่ยนเวลา</button><button class="btn" data-en="Continue to payment">ไปที่การชำระเงิน</button></div>
         </form>
 
         <!-- by stripe -->
         <form id="f2" novalidate hidden>
           <h3 tabindex="-1" data-en="Payment">ชำระเงิน</h3>
+          <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b><small data-en="We hold it for you for 30 minutes while you pay.">เรากันไว้ให้ 30 นาทีระหว่างที่คุณชำระเงิน</small></p>
           <div class="pay plain">
             <strong>{{price}}</strong>
             <p data-en="Pay by PromptPay or card on Stripe&#39;s secure page. This website never sees your card or bank details.">จ่ายด้วยพร้อมเพย์หรือบัตร บนหน้าชำระเงินที่ปลอดภัยของ Stripe เว็บไซต์นี้ไม่เห็นข้อมูลบัตรหรือบัญชีของคุณ</p>
             <p data-en="With PromptPay, your banking app shows the payee as Stripe Payments (Thailand) Ltd.">ถ้าสแกนพร้อมเพย์ แอปธนาคารจะแสดงชื่อผู้รับเป็น Stripe Payments (Thailand) Ltd.</p>
-            <p data-en="Once you have paid, you come back here to choose your time.">เมื่อจ่ายแล้ว คุณจะกลับมาเลือกเวลาที่หน้านี้</p>
+            <p data-en="Once you have paid, your session is confirmed and Stripe emails you a receipt.">เมื่อจ่ายแล้ว นัดของคุณยืนยันทันที และ Stripe จะส่งใบเสร็จไปทางอีเมล</p>
           </div>
           <div class="err" id="f2-e" role="alert"></div>
           {{payNote}}
-          <div class="go"><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="Pay with Stripe">ไปหน้าชำระเงิน</button></div>
+          <div class="go"><button class="quiet" type="button" data-back="1" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="Pay with Stripe">ไปหน้าชำระเงิน</button></div>
         </form>
         <!-- end -->
         <!-- by slip -->
         <form id="f2" novalidate hidden>
           <h3 tabindex="-1" data-en="Scan to pay">สแกนเพื่อชำระเงิน</h3>
+          <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b><small data-en="We hold it for you for 30 minutes while you pay.">เรากันไว้ให้ 30 นาทีระหว่างที่คุณชำระเงิน</small></p>
           <div class="pay">
             <figure class="slot qr" data-img="images/qr.png" data-alt-th="QR พร้อมเพย์ของโค้ช" data-alt-en="The coach&#39;s PromptPay QR code"><figcaption>images/qr.png</figcaption></figure>
             <div><strong>{{price}}</strong><p>{{payee}}</p><p data-en="Open your banking app, scan the code and check the name before you pay.">เปิดแอปธนาคาร สแกน QR แล้วตรวจชื่อผู้รับก่อนยืนยัน</p>{{saveQr}}</div>
@@ -324,18 +337,9 @@
           <div class="slip"><label for="slip" data-en="Payment slip">สลิปโอนเงิน</label><input id="slip" type="file" accept="image/jpeg,image/png,image/webp,image/heic" aria-describedby="f2-e"></div>
           <div class="err" id="f2-e" role="alert"></div>
           {{payNote}}
-          <div class="go"><button class="quiet" type="button" data-back="0" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="I have paid">ชำระเงินแล้ว</button></div>
+          <div class="go"><button class="quiet" type="button" data-back="1" data-en="Edit my details">แก้ไขข้อมูล</button><button class="btn" data-en="I have paid">ชำระเงินแล้ว</button></div>
         </form>
         <!-- end -->
-
-        <form id="f3" novalidate hidden>
-          <h3 tabindex="-1" data-en="Choose a time">เลือกเวลาที่สะดวก</h3>
-          <p class="sub" id="unsure"><span data-en="Not sure about the date and time yet? Pick one slot, then message Coach Kaew on">ถ้ายังไม่แน่ใจเรื่องวันและเวลา เลือกไว้ก่อนหนึ่งเวลา แล้วทักโค้ชแก้วทาง</span> {{lineOA}}</p>
-          <fieldset><legend data-en="Day">วัน</legend><div class="picks" id="days"></div></fieldset>
-          <fieldset id="timesBox" hidden><legend data-en="Start time (Bangkok)">เวลาเริ่ม</legend><div class="picks" id="times"></div></fieldset>
-          <div class="err" id="pick-e" role="alert"></div>
-          <div class="go">{{backFromTimes}}<button class="btn" data-en="Book this time">จองเวลานี้</button></div>
-        </form>
 
         <div id="f4" hidden>
           <h3 tabindex="-1" id="doneTitle"></h3>
@@ -350,6 +354,7 @@
               <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
               <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
             </dl>
+            <p class="mail" id="mail" hidden><span data-en="Stripe emails your receipt to">Stripe จะส่งใบเสร็จไปที่อีเมล</span> <b id="mailTo"></b> <span data-en="If you do not see it in a few minutes, check your spam folder.">ถ้าไม่เห็นภายในไม่กี่นาที ลองดูในกล่องสแปม</span></p>
             <a class="btn small" id="receipt" target="_blank" rel="noopener" hidden data-en="Open receipt">เปิดใบเสร็จ</a>
             <p id="billNote" data-en="This is a summary of your booking, not a receipt or tax invoice.">บิลนี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี</p>
           </section>

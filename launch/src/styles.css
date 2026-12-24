@@ -390,6 +390,12 @@ details p{padding-bottom:1.25rem}
 .plain p{margin-top:.5rem;max-width:34rem}
 .sub{margin:-.85rem 0 1.5rem}
 .sub a{white-space:nowrap}
+.chosen{margin:0 0 1.5rem;padding:.8rem 1.1rem;border-left:2px solid var(--gold);background:var(--sand);line-height:1.6}
+.chosen b{display:block;color:var(--ink);font:400 1.125rem/1.6 var(--serif)}
+.chosen small{display:block}
+.bill .mail{color:var(--ink);font-size:.9375rem;line-height:1.65;overflow-wrap:anywhere}
+.mail b~span{display:block}
+.mail b{font-weight:400;text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:.25em}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem;margin-bottom:1.25rem}
 .field{position:relative}
 .full{grid-column:1/-1}
@@ -428,8 +434,7 @@ fieldset{border:0;margin:0 0 1.75rem;padding:0}
 .picks label:has(:focus-visible){outline:2px solid var(--gold-deep);outline-offset:3px}
 .trap{position:absolute;left:-99rem}
 .field small{display:block;margin-top:.35rem;font-size:.875rem;line-height:1.55}
-.policy,.soonest{margin-top:.6rem;font-size:.9375rem}
-.soonest{color:var(--gold-deep)}
+.policy{margin-top:.6rem;font-size:.9375rem}
 .btn:disabled{opacity:.6;cursor:progress}
 .save{display:inline-block;margin-top:.6rem;padding:.35rem 0}
 .draft{margin-top:1.5rem;padding:.75rem 1rem;border-radius:.4rem;background:var(--sand);color:var(--ink);font-size:.9375rem;line-height:1.65}

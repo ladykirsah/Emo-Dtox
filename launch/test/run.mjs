@@ -48,7 +48,7 @@ function pretendStripe(request, text) {
   const [, , what, id, act] = pathname.replace("/checkout/", "/").split("/");
   let answer;
   if (what === "sessions" && request.method === "POST" && !id) {
-    const made = { id: "cs_test_" + bank.next++, object: "checkout.session", status: "open", payment_status: "unpaid", payment_intent: null, client_reference_id: data.client_reference_id, customer_email: data.customer_email, amount_total: +data["line_items[0][price_data][unit_amount]"], currency: data["line_items[0][price_data][currency]"], sent: data };
+    const made = { id: "cs_test_" + bank.next++, object: "checkout.session", status: "open", payment_status: "unpaid", payment_intent: null, client_reference_id: data.client_reference_id, customer_email: data.customer_email, expires_at: +data.expires_at, amount_total: +data["line_items[0][price_data][unit_amount]"], currency: data["line_items[0][price_data][currency]"], sent: data };
     made.url = "https://checkout.stripe.com/c/pay/" + made.id;
     bank.sessions.set(made.id, made);
     answer = [made];
@@ -150,9 +150,10 @@ const fromStripe = async (type, object, secret = "whsec_pretend") => {
   const payload = JSON.stringify({ id: "evt_" + bank.next++, object: "event", type, data: { object: { id: object.id } } });
   return ask("POST", "/api/stripe", { origin: null, headers: { "Stripe-Signature": pages.generateTestHeaderString({ payload, secret }), "Content-Type": "application/json" }, body: new TextEncoder().encode(payload) });
 };
+const pageOf = (url) => bank.sessions.get(url.split("/").at(-1));
 // The client pays on Stripe's page. Whether the site hears about it is up to each step.
 const payOn = (url, method = "promptpay") => {
-  const page = bank.sessions.get(url.split("/").at(-1));
+  const page = pageOf(url);
   assert.equal(page.status, "open", "a closed page takes no money");
   const payment_intent = { id: "pi_" + bank.next++, latest_charge: { receipt_url: "https://pay.stripe.com/receipts/" + page.id, payment_method_details: { type: method } } };
   return Object.assign(page, { status: "complete", payment_status: "paid", payment_intent });
@@ -174,23 +175,31 @@ try {
   await until(async () => fetch(base + "/").then((r) => r.ok, () => false), "the server did not start:\n" + output).catch(async () => until(async () => fetch(base + "/").then((r) => r.ok, () => false), "the server did not start:\n" + output));
   const pass = await new SignJWT({ email: "coach@example.com" }).setProtectedHeader({ alg: "RS256", kid: "1" }).setIssuer(mockUrl).setAudience("test").setExpirationTime("1h").sign(access.privateKey);
   const staff = { headers: { "Cf-Access-Jwt-Assertion": pass } };
-  const ready = async () => {
-    const { data } = await ask("POST", "/api/bookings", { body: person });
+  const days = async () => (await ask("GET", "/api/times")).data.days;
+  const offered = (list, { day, time }) => list.some((d) => d.day === day && d.times.includes(time));
+  const soonest = async () => {
+    const [day] = await days();
+    return { day: day.day, time: day.times[0] };
+  };
+  let people = 0;
+  const other = () => ({ ...person, email: `person${++people}@example.com` });
+  const enrol = async (body = other()) => {
+    const want = await soonest();
+    const { data } = await ask("POST", "/api/bookings", { body: { ...body, ...want } });
     assert.ok(data.id, "register: " + JSON.stringify(data));
-    if (byStripe) {
-      const { url } = (await ask("POST", `/api/bookings/${data.id}/pay`, { key: data.key })).data;
-      assert.equal((await fromStripe("checkout.session.completed", payOn(url))).status, 200);
-    } else assert.equal((await ask("PUT", `/api/bookings/${data.id}/slip`, { body: picture, key: data.key })).status, 200);
+    return [data, want];
+  };
+  const pay = ({ id, key }) => ask("POST", `/api/bookings/${id}/pay`, { key });
+  const lapse = ({ id }) => sql(`UPDATE bookings SET hold=1 WHERE id='${id}'`);
+  // Someone who has a time and has paid for it, or sent a slip.
+  const ready = async () => {
+    const [data, want] = await enrol();
+    Object.assign(data, want);
+    if (byStripe) assert.equal((await fromStripe("checkout.session.completed", payOn((await pay(data)).data.url))).status, 200);
+    else assert.equal((await ask("PUT", `/api/bookings/${data.id}/slip`, { body: picture, key: data.key })).status, 200);
     return data;
   };
   const listed = async (id) => (await ask("GET", "/admin/api/bookings", staff)).data.bookings.find((b) => b.id === id);
-  const take = async (person, which = 0) => {
-    const [day] = (await days()).slice(which);
-    const want = { day: day.day, time: day.times[0] };
-    assert.equal((await ask("POST", `/api/bookings/${person.id}/time`, { body: want, key: person.key })).status, 200);
-    return want;
-  };
-  const days = async () => (await ask("GET", "/api/times")).data.days;
   let a, slot;
 
   await step("pages open, with safety headers", async () => {
@@ -206,23 +215,23 @@ try {
     assert.equal((await ask("POST", "/api/bookings", { body: person, origin: null })).status, 403);
   });
   if (byStripe) {
-    await step("register, pay, time: the money makes the appointment firm", async () => {
-      a = (await ask("POST", "/api/bookings", { body: person })).data;
-      const pay = () => ask("POST", `/api/bookings/${a.id}/pay`, { key: a.key });
+    await step("time, details, pay: the money makes the appointment firm", async () => {
+      assert.equal((await ask("POST", "/api/bookings", { body: person })).data.error, "taken", "a booking needs a time");
+      [a, slot] = await enrol(person);
       const state = async () => (await ask("GET", `/api/bookings/${a.id}/pay`, { key: a.key })).data.state;
-      [slot] = (await days()).map((d) => ({ day: d.day, time: d.times[0] }));
       assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).data.error, "not-paid");
       assert.equal((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: picture, key: a.key })).status, 405, "no slips when Stripe is used");
       assert.equal((await ask("POST", `/api/bookings/${a.id}/pay`, { key: "wrong" })).status, 404);
       assert.equal(await state(), "none");
-      const [one, two] = await Promise.all([pay(), pay()]);
+      const [one, two] = await Promise.all([pay(a), pay(a)]);
       assert.match(one.data.url, /^https:\/\/checkout\.stripe\.com\//);
       assert.equal(one.data.url, two.data.url, "two quick presses open one page");
-      assert.equal((await pay()).data.url, one.data.url, "coming back opens the same page");
+      assert.equal((await pay(a)).data.url, one.data.url, "coming back opens the same page");
       const { sent } = [...bank.sessions.values()][0];
       assert.equal(sent["line_items[0][price_data][unit_amount]"], String(site.price * 100));
       assert.equal(sent["line_items[0][price_data][currency]"], "thb");
       assert.equal(sent["payment_intent_data[receipt_email]"], person.email);
+      assert.equal(sent.customer_creation, "always", "refund emails need a customer");
       assert.ok(!Object.keys(sent).some((k) => k.startsWith("payment_method_types")));
       assert.equal(sent.success_url, base + "/?pay=done#start");
       assert.equal(await state(), "open");
@@ -230,18 +239,18 @@ try {
       // The message from Stripe is late. The client's return is enough.
       const page = payOn(one.data.url);
       const back = (await ask("GET", `/api/bookings/${a.id}/pay`, { key: a.key })).data;
-      assert.deepEqual(back, { state: "paid", receipt: page.payment_intent.latest_charge.receipt_url });
-      assert.equal((await pay()).data.state, "paid", "paying again is not offered");
-      assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).status, 200);
+      assert.deepEqual(back, { state: "paid", receipt: page.payment_intent.latest_charge.receipt_url, ...slot });
+      assert.equal((await pay(a)).data.state, "paid", "paying again is not offered");
+      assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).data.error, "already-booked");
       await until(() => eventOf(a.id), "no event was made");
       assert.equal(eventOf(a.id).status, "confirmed");
       assert.equal((await fromStripe("checkout.session.completed", page)).status, 200, "the late message changes nothing");
       assert.equal((await listed(a.id)).status, "confirmed");
     });
     await step("a payment counts even if the client never comes back, and only if Stripe signed the message", async () => {
-      const b = (await ask("POST", "/api/bookings", { body: person })).data;
-      const { url } = (await ask("POST", `/api/bookings/${b.id}/pay`, { key: b.key })).data;
-      const page = bank.sessions.get(url.split("/").at(-1));
+      const [b] = await enrol();
+      const { url } = (await pay(b)).data;
+      const page = pageOf(url);
       assert.equal((await fromStripe("checkout.session.completed", page)).status, 200);
       assert.equal((await listed(b.id)).status, "started", "finished but not yet paid");
       payOn(url, "card");
@@ -249,30 +258,94 @@ try {
       assert.equal((await listed(b.id)).status, "started");
       assert.equal((await fromStripe("checkout.session.async_payment_succeeded", page)).status, 200);
       const row = await listed(b.id);
-      assert.deepEqual([row.status, row.amount, row.method], ["paid", site.price * 100, "card"]);
+      assert.deepEqual([row.status, row.amount, row.method], ["confirmed", site.price * 100, "card"]);
       assert.ok(!("payment" in row));
     });
     await step("a new email gets a new page, and a cancelled booking's page is closed", async () => {
-      const b = (await ask("POST", "/api/bookings", { body: person })).data;
-      const pay = async () => (await ask("POST", `/api/bookings/${b.id}/pay`, { key: b.key })).data;
-      const page = ({ url }) => bank.sessions.get(url.split("/").at(-1));
-      const first = page(await pay());
-      await ask("PUT", `/api/bookings/${b.id}`, { body: { ...person, email: "b@example.com" }, key: b.key });
-      const second = page(await pay());
+      const [b, want] = await enrol();
+      const first = pageOf((await pay(b)).data.url);
+      assert.equal((await ask("PUT", `/api/bookings/${b.id}`, { body: { ...person, ...want, email: "b@example.com" }, key: b.key })).status, 200);
+      const second = pageOf((await pay(b)).data.url);
       assert.deepEqual([first.status, second.status, second.customer_email], ["expired", "open", "b@example.com"]);
       assert.equal((await ask("POST", `/admin/api/bookings/${b.id}`, { ...staff, body: { status: "cancelled" } })).status, 200);
       assert.equal(second.status, "expired");
       assert.equal((await ask("POST", `/api/bookings/${b.id}/pay`, { key: b.key })).status, 409);
     });
-    await step("no money is taken when there is no free time", async () => {
-      const b = (await ask("POST", "/api/bookings", { body: person })).data;
-      google.busy = [{ start: "2020-01-01T00:00:00Z", end: "2090-01-01T00:00:00Z" }];
-      assert.equal((await ask("POST", `/api/bookings/${b.id}/pay`, { key: b.key })).data.error, "full");
-      google.busy = [];
+    await step("the time is held while the client pays, and free again if they do not", async () => {
+      const [b, want] = await enrol();
+      assert.ok(!offered(await days(), want), "others no longer see it");
+      assert.ok(offered((await ask("GET", "/api/times?booking=" + b.id, { key: b.key })).data.days, want), "the client still does");
+      assert.equal((await ask("GET", "/api/times?booking=" + b.id, { key: "wrong" })).status, 404);
+      assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...want } })).data.error, "taken");
+      const { url } = (await pay(b)).data;
+      const page = pageOf(url);
+      const minutes = (page.expires_at * 1000 - Date.now()) / 60e3;
+      assert.ok(minutes > 30 && minutes < 37, "Stripe's page closes after about half an hour");
+      const [{ hold }] = sql(`SELECT hold FROM bookings WHERE id='${b.id}'`);
+      assert.ok(hold > page.expires_at * 1000, "the time is held for longer than the page can take money");
+      assert.ok(!eventOf(b.id), "nothing in the calendar yet");
+      let row = await listed(b.id);
+      assert.deepEqual([row.day, row.wants, row.held], [null, want, true]);
+      lapse(b);
+      assert.ok(offered(await days(), want), "free again");
+      row = await listed(b.id);
+      assert.deepEqual([row.wants, row.held], [want, false]);
+      // Nobody took it, so coming back to pay holds it once more.
+      assert.ok((await pay(b)).data.url);
+      assert.ok(!offered(await days(), want));
+      // This time someone does take it. No money is taken from the first client.
+      lapse(b);
+      assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...want } })).status, 201);
+      assert.equal((await pay(b)).data.error, "taken");
+      // Another time makes it right, on the same booking.
+      const next = await soonest();
+      assert.equal((await ask("PUT", `/api/bookings/${b.id}`, { body: { ...person, ...next }, key: b.key })).status, 200);
+      assert.ok((await pay(b)).data.url);
+      assert.ok(!offered(await days(), next));
+    });
+    await step("the same person starting again does not block themselves", async () => {
+      const who = other();
+      const want = await soonest();
+      const first = (await ask("POST", "/api/bookings", { body: { ...who, ...want } })).data;
+      assert.equal((await ask("POST", "/api/bookings", { body: { ...who, ...want } })).status, 201);
+      assert.equal((await listed(first.id)).held, false);
+    });
+    await step("money that arrives after the hold still gets the time, if nobody took it", async () => {
+      const [b, want] = await enrol();
+      const page = payOn((await pay(b)).data.url);
+      lapse(b);
+      const [message, back] = await Promise.all([fromStripe("checkout.session.completed", page), ask("GET", `/api/bookings/${b.id}/pay`, { key: b.key })]);
+      assert.deepEqual([message.status, back.data.state, back.data.day, back.data.time], [200, "paid", want.day, want.time]);
+      assert.equal((await listed(b.id)).status, "confirmed");
+      await until(() => eventOf(b.id), "no event was made");
+    });
+    await step("money that arrives after someone took the time: the client chooses again and pays nothing more", async () => {
+      const [b, want] = await enrol();
+      const page = payOn((await pay(b)).data.url);
+      lapse(b);
+      assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...want } })).status, 201);
+      assert.equal((await fromStripe("checkout.session.completed", page)).status, 200);
+      const back = (await pay(b)).data;
+      assert.deepEqual([back.state, back.day, back.time], ["paid", null, null]);
+      assert.equal((await listed(b.id)).status, "paid");
+      const next = await soonest();
+      assert.equal((await ask("POST", `/api/bookings/${b.id}/time`, { body: next, key: b.key })).status, 200);
+      const row = await listed(b.id);
+      assert.deepEqual([row.status, row.day, row.time], ["confirmed", next.day, next.time]);
+    });
+    await step("if the calendar cannot be read when late money arrives, Stripe is asked to try again", async () => {
+      const [b, want] = await enrol();
+      const page = payOn((await pay(b)).data.url);
+      lapse(b);
+      google.blind = true;
+      assert.equal((await fromStripe("checkout.session.completed", page)).status, 503);
+      google.blind = false;
+      assert.equal((await fromStripe("checkout.session.completed", page)).status, 200);
+      const row = await listed(b.id);
+      assert.deepEqual([row.status, row.day], ["confirmed", want.day]);
     });
     await step("a full refund: asked, waiting for the client's bank, done", async () => {
       const b = await ready();
-      await take(b);
       await until(() => eventOf(b.id), "no event was made");
       const row = await listed(b.id);
       const away = (Date.parse(row.day) - Date.parse(new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10))) / 864e5;
@@ -289,7 +362,7 @@ try {
       assert.deepEqual((await refund({ amount: row.amount, attempt, cancel: true })).data, { ok: true, state: "requires_action", calendar: true });
       assert.ok(!eventOf(b.id));
       const [made] = [...bank.refunds.values()];
-      assert.equal(made.sent.instructions_email, person.email);
+      assert.equal(made.sent.instructions_email, row.email);
       let now = await listed(b.id);
       assert.deepEqual([now.status, now.left, now.refunds[0].state, now.refunds[0].answer_by], ["cancelled", 0, "requires_action", "2027-01-15T08:00:00.000Z"]);
       assert.equal((await refund({ amount: 100, attempt: crypto.randomUUID() })).data.error, "amount", "nothing is left to refund");
@@ -309,7 +382,7 @@ try {
       assert.equal(bank.refunds.size, before + 1);
       const made = [...bank.refunds.values()].at(-1);
       assert.equal((await listed(b.id)).left, site.price * 100 - 500000);
-      assert.equal((await listed(b.id)).status, "paid", "the booking stays unless the coach cancels it");
+      assert.equal((await listed(b.id)).status, "confirmed", "the booking stays unless the coach cancels it");
       Object.assign(made, { status: "failed", failure_reason: "declined" });
       await fromStripe("refund.failed", made);
       const now = await listed(b.id);
@@ -320,35 +393,39 @@ try {
       await fromStripe("refund.created", outside);
       assert.equal((await listed(b.id)).left, site.price * 100 - 100000);
     });
-  } else await step("register, slip, time: saved, and in the calendar as not yet confirmed", async () => {
-    a = (await ask("POST", "/api/bookings", { body: person })).data;
-    [slot] = (await days()).map((d) => ({ day: d.day, time: d.times[0] }));
+  } else await step("time, details, slip: saved, and in the calendar as not yet confirmed", async () => {
+    [a, slot] = await enrol(person);
     assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).data.error, "no-slip");
     assert.equal((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: new TextEncoder().encode("<svg onload=alert(1)>"), key: a.key })).data.error, "slip-type");
     assert.equal((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: picture, key: "wrong" })).status, 404);
-    assert.equal((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: picture, key: a.key })).status, 200);
-    assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).status, 200);
+    assert.deepEqual((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: picture, key: a.key })).data, { ok: true, ...slot });
     await until(() => eventOf(a.id), "no event was made");
     assert.equal(eventOf(a.id).status, "tentative");
     assert.equal(Date.parse(eventOf(a.id).end.dateTime) - Date.parse(eventOf(a.id).start.dateTime), booking.length * 60e3);
     assert.equal(eventOf(a.id).start.dateTime, new Date(`${slot.day}T${slot.time}:00+07:00`).toISOString());
     assert.ok(!JSON.stringify(eventOf(a.id)).includes("081"), "no phone number in the calendar");
   });
+  if (!byStripe) await step("a slip that comes after someone took the time: the client chooses again", async () => {
+    const [b, want] = await enrol();
+    lapse(b);
+    assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...want } })).status, 201);
+    assert.deepEqual((await ask("PUT", `/api/bookings/${b.id}/slip`, { body: picture, key: b.key })).data, { ok: true, day: null, time: null });
+    assert.equal((await ask("POST", `/api/bookings/${b.id}/time`, { body: await soonest(), key: b.key })).status, 200);
+    assert.equal((await listed(b.id)).status, "booked");
+  });
   await step("two people cannot take the same time", async () => {
-    const [b, c] = [await ready(), await ready()];
-    const [day] = await days();
-    const want = { day: day.day, time: day.times[0] };
+    const want = await soonest();
     assert.notDeepEqual(want, slot);
-    const answers = await Promise.all([b, c].map(({ id, key }) => ask("POST", `/api/bookings/${id}/time`, { body: want, key })));
-    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+    const answers = await Promise.all([other(), other()].map((who) => ask("POST", "/api/bookings", { body: { ...who, ...want } })));
+    assert.deepEqual(answers.map((r) => r.status).sort(), [201, 409]);
   });
   await step("the coach moves an appointment, and the calendar follows", async () => {
     const b = await ready();
-    const was = await take(b);
+    const was = { day: b.day, time: b.time };
     await until(() => eventOf(b.id), "no event was made");
     const { status } = await listed(b.id);
-    const other = (await days()).at(-1);
-    const want = { day: other.day, time: other.times.at(-1) };
+    const last = (await days()).at(-1);
+    const want = { day: last.day, time: last.times.at(-1) };
     const move = (body, who = staff) => ask("POST", `/admin/api/bookings/${b.id}/time`, { ...who, body });
     assert.equal((await move(want, {})).status, 403, "only the coach can move it");
     assert.equal((await move({ day: want.day, time: "03:00" })).data.error, "taken");
@@ -360,10 +437,10 @@ try {
     google.down = true;
     assert.equal((await ask("GET", "/api/times")).data.error, "calendar");
     google.down = false;
-    // A client who has paid but not chosen can be given a time as well.
+    // A client who has paid but lost their time can be given one as well.
     const c = await ready();
-    const [first] = await days();
-    await ask("POST", `/admin/api/bookings/${c.id}/time`, { ...staff, body: { day: first.day, time: first.times[0] } });
+    sql(`UPDATE bookings SET status='paid', day=NULL, time=NULL WHERE id='${c.id}'`);
+    await ask("POST", `/admin/api/bookings/${c.id}/time`, { ...staff, body: await soonest() });
     assert.equal((await listed(c.id)).status, byStripe ? "confirmed" : "booked");
   });
   await step("times that are busy in the calendar are not offered or accepted", async () => {
@@ -413,7 +490,7 @@ try {
     const night = () => fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
     const ago = (n) => new Date(Date.now() - n * 864e5).toISOString();
     sql(`UPDATE bookings SET created_at='${ago(site.keep.unfinishedDays + 5)}'`);
-    const unpaid = (await ask("POST", "/api/bookings", { body: person })).data;
+    const [unpaid] = await enrol();
     sql(`UPDATE bookings SET created_at='${ago(site.keep.unfinishedDays + 5)}' WHERE id='${unpaid.id}'`);
     await night();
     assert.ok(await listed(p.id), "someone who has paid is not forgotten after a month");

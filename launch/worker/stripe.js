@@ -51,23 +51,30 @@ export async function standing(env, row) {
   return session.status === "open" ? { state: "open", session } : { state: "none" };
 }
 
-// Gives the address of a payment page. An open page is used again, so nobody pays twice.
+// A payment page takes money for about half an hour, the shortest Stripe allows. Rounding lets two quick presses share a page.
+const closesAt = () => Math.ceil((Date.now() / 1000 + 31 * 60) / 300) * 300;
+
+// Gives the address of a payment page and when it closes. An open page is used again, so nobody pays twice.
 export async function paymentPage(env, row, origin) {
   const { state, session } = await standing(env, row);
   if (state === "paid" || state === "waiting") return { state };
   const locale = row.lang === "en" ? "en" : "th";
   if (state === "open") {
-    if (session.customer_email === row.email && session.amount_total === PRICE) return { state, url: session.url };
+    const same = session.customer_email === row.email && session.amount_total === PRICE;
+    if (same && session.expires_at * 1000 > Date.now() + 10 * 60e3) return { state, url: session.url, closes: session.expires_at * 1000 };
     await stripe(env).checkout.sessions.expire(session.id);
   }
   const back = `${origin}/${locale === "en" ? "en/" : ""}?pay=`;
   const number = "GA-" + row.id.slice(0, 8).toUpperCase(); // the same number as on the client's bill
+  const expires_at = closesAt();
   const made = await stripe(env).checkout.sessions.create(
     {
       mode: "payment",
       integration_identifier: "gentle-aura-booking-qmzkhvtw",
       client_reference_id: row.id,
       customer_email: row.email,
+      customer_creation: "always", // Stripe only emails about a refund when the payment belongs to a customer
+      expires_at,
       locale,
       line_items: [
         {
@@ -85,10 +92,10 @@ export async function paymentPage(env, row, origin) {
       cancel_url: back + "back#start",
     },
     // Two quick presses get the same page.
-    { idempotencyKey: [row.id, row.session ?? "first", row.email, locale, PRICE].join(":").slice(0, 255) },
+    { idempotencyKey: [row.id, row.session ?? "first", row.email, locale, PRICE, expires_at].join(":").slice(0, 255) },
   );
   await env.DB.prepare("UPDATE bookings SET session=? WHERE id=?").bind(made.id, row.id).run();
-  return { state: "open", url: made.url };
+  return { state: "open", url: made.url, closes: expires_at * 1000 };
 }
 
 // Before a booking is cancelled or erased, its payment page must stop taking money.
@@ -137,20 +144,22 @@ export async function giveBack(env, row, amount, attempt) {
 }
 
 // ---- Messages from Stripe ----
-// Returns the refund that has just failed, if there is one, so the coach can be told.
+// Returns the booking that has just been paid, or the refund that has just failed.
 export async function hear(env, event) {
   const { object } = event.data;
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-    await record(env, await look(env, object.id));
+    const session = await look(env, object.id);
+    if (await record(env, session)) return { paid: session.client_reference_id };
   }
   if (event.type.startsWith("refund.")) {
     // Messages can arrive out of order, so ask for the newest state. This also covers refunds made in Stripe itself.
     const refund = await stripe(env).refunds.retrieve(object.id);
     const row = await env.DB.prepare("SELECT id FROM bookings WHERE payment=?").bind(refund.payment_intent).first();
-    if (!row) return;
+    if (!row) return {};
     await save(env, row.id, refund, "UPDATE SET state=excluded.state, reason=excluded.reason, amount=excluded.amount, answer_by=excluded.answer_by");
-    if (event.type === "refund.failed") return refund;
+    if (event.type === "refund.failed") return { failed: refund };
   }
+  return {};
 }
 
 export const readMessage = async (env, request) =>

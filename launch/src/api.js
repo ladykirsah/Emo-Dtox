@@ -16,7 +16,7 @@ const api = {
     if (!reply.ok) throw new Error(data.error || "server");
     return data;
   },
-  times: () => api.call("GET", "times"),
+  times: (own) => api.call("GET", "times" + (own ? "?booking=" + own.id : ""), undefined, own?.key),
   register: (details) => api.call("POST", "bookings", details),
   update: ({ id, key }, details) => api.call("PUT", "bookings/" + id, details, key),
   slip: ({ id, key }, file) => api.call("PUT", `bookings/${id}/slip`, file, key),

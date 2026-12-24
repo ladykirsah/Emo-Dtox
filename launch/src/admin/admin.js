@@ -19,12 +19,12 @@
   const groups = [
     ["check", "รอตรวจสลิป", (b) => b.status === "booked", () => data.payment === "slip"],
     ["sure", "ยืนยันแล้ว", (b) => b.status === "confirmed", () => true],
-    ["wait", "ชำระแล้ว รอเลือกเวลา", (b) => b.status === "paid", () => true],
+    ["wait", "ชำระแล้ว ต้องเลือกเวลาใหม่", (b) => b.status === "paid", () => true],
     ["back", "คืนเงิน", (b) => b.refunds.length || (b.status === "cancelled" && b.left > 0), () => data.payment === "stripe"],
     ["half", "ยังไม่ชำระ", (b) => b.status === "started", () => true],
     ["off", "ยกเลิก", (b) => b.status === "cancelled", () => true],
   ];
-  const states = { started: "ลงทะเบียนแล้ว ยังไม่ชำระเงิน", paid: "ยังไม่เลือกเวลา", booked: "รอตรวจสลิป", confirmed: "ยืนยันแล้ว", cancelled: "ยกเลิกแล้ว" };
+  const states = { started: "ลงทะเบียนแล้ว ยังไม่ชำระเงิน", paid: "จ่ายหลังหมดเวลาที่กันไว้ เวลาเดิมมีคนจองแล้ว รอเลือกเวลาใหม่", booked: "รอตรวจสลิป", confirmed: "ยืนยันแล้ว", cancelled: "ยกเลิกแล้ว" };
   // Stripe's words for a refund, in the coach's.
   const refundStates = {
     requires_action: "ส่งคำขอแล้ว รอลูกค้ากรอกบัญชีธนาคารในอีเมลจาก Stripe",
@@ -142,6 +142,7 @@
       el("h2", { textContent: b.day ? when(b) : `${b.first} ${b.last}` }),
       el("p", { className: "tbc", textContent: states[b.status] + (data.calendar && !b.in_calendar ? " (ยังไม่ขึ้นในปฏิทิน Google)" : "") }),
       b.day && el("p", { textContent: `${b.first} ${b.last}` }),
+      b.wants && el("p", { textContent: when(b.wants) + (b.held ? " กันเวลาไว้ให้ระหว่างชำระเงิน" : " หมดเวลาที่กันไว้แล้ว คนอื่นจองได้") }),
       el("p", {}, el("a", { href: "tel:" + b.phone, textContent: b.phone }), " ", el("a", { href: "mailto:" + b.email, textContent: b.email })),
       b.stripe && el("p", { className: "money", textContent: `ชำระ ${baht(b.amount)} ผ่าน Stripe แล้ว` + (b.status === "cancelled" && !b.refunds.length ? " ยังไม่ได้คืนเงิน" : "") }, b.receipt && el("a", { href: b.receipt, target: "_blank", rel: "noopener", textContent: "ใบเสร็จ" })),
       ...b.refunds.map((r) => el("p", { className: "money", textContent: `คืนเงิน ${baht(r.amount)}: ${refundState(r)}` })),

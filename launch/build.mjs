@@ -231,12 +231,11 @@ const values = (lang, root) => ({
     : byStripe
       ? bi("p", demo ? "หน้าตัวอย่าง: ยังไม่ได้เชื่อม Stripe กดแล้วจะข้ามไปขั้นต่อไปเหมือนจ่ายเงินแล้ว ไม่มีการเก็บเงิน" : "หน้าทดสอบ: ใช้บัตรทดสอบของ Stripe เท่านั้น ไม่มีการเก็บเงินจริง", demo ? "Preview: Stripe is not connected yet. The button goes on as if you had paid. No money is taken." : "Test site: use Stripe's test cards only. No real money is taken.", 'class="draft"')
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
-  backFromTimes: byStripe ? bi("button", "แก้ไขข้อมูล", "Edit my details", 'class="quiet" type="button" data-back="0"') : bi("button", "กลับไปที่การชำระเงิน", "Back to payment", 'class="quiet" type="button" data-back="1"'),
   paidBy: byStripe ? bi("dd", "Stripe", "Stripe") : bi("dd", "QR พร้อมเพย์", "PromptPay QR"),
-  howToBook: byStripe ? bi("dd", "ลงทะเบียน ชำระเงิน แล้วเลือกวันเวลา นัดยืนยันทันที", "Register, pay, then choose a time. Your session is confirmed at once") : bi("dd", "ลงทะเบียน ชำระเงินผ่าน QR เลือกวันเวลา แล้วรอการยืนยัน", "Register, pay by QR code, choose a time, then wait for us to confirm"),
+  howToBook: byStripe ? bi("dd", "เลือกวันเวลา กรอกข้อมูล แล้วชำระเงิน นัดยืนยันทันที", "Choose a time, fill in your details, then pay. Your session is confirmed at once") : bi("dd", "เลือกวันเวลา กรอกข้อมูล ชำระเงินผ่าน QR แล้วรอการยืนยัน", "Choose a time, fill in your details, pay by QR code, then wait for us to confirm"),
   afterRegister: byStripe
-    ? bi("p", "ชำระเงินด้วยพร้อมเพย์หรือบัตร แล้วเลือกวันและเวลา เมื่อเลือกแล้วนัดของคุณจะยืนยันทันที", "Pay by PromptPay or card, then choose a day and time. Your session is confirmed as soon as you choose.")
-    : bi("p", "ชำระเงินผ่าน QR เลือกวันและเวลา แล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล", "Pay by QR code, choose a day and time, then wait for us to confirm by phone or email."),
+    ? bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินด้วยพร้อมเพย์หรือบัตร เมื่อจ่ายแล้วนัดของคุณยืนยันทันที และได้รับใบเสร็จทางอีเมล", "We hold the time you chose for 30 minutes while you pay by PromptPay or card. Once you have paid, your session is confirmed at once and a receipt is emailed to you.")
+    : bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินผ่าน QR ส่งสลิปแล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล", "We hold the time you chose for 30 minutes while you pay by QR code. Send your slip, then wait for us to confirm by phone or email."),
   lineOA: contact.line ? `<a href="${esc(lineUrl)}" target="_blank" rel="noopener">LINE OA</a>` : "LINE OA",
   doneNote: demo ? bi("p", "หน้าตัวอย่าง: การจองนี้ยังไม่ถูกบันทึกหรือส่งไปที่ใด", "Preview: this booking was not saved or sent.", 'class="draft"') : "",
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
