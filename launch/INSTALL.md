@@ -56,3 +56,12 @@ To take a slip instead of Stripe, set `"payment"` to `"slip"`, fill in `payee` a
 ## Later
 - A note to the coach for each booking: turn on `send_email` in `wrangler.jsonc`, and fill in `NOTIFY_FROM` and `NOTIFY_TO`.
 - `npm test` runs the whole booking on your own computer with a pretend calendar and a pretend Stripe, once for each way to pay.
+
+## Visits and cookies
+
+The site counts visits by itself, only for people who press accept on the cookie question. Nothing needs setting up. The coach opens `/admin/visits` to see where people come from, which parts they read, how far they get in booking, and which campaign link brings bookings. Counts are erased after `keep.visitDays` in `site.json`.
+
+- It never records names, what people type, which emotions they tap or IP addresses, and it is not linked to a booking.
+- Someone who changes to no has their earlier visits erased. A browser with Global Privacy Control counts as a no.
+- If you change the wording of the question, raise `WORDING` in `src/visits.js`, so that everyone is asked again.
+- `"tracking"` in `site.json` can turn on Google Analytics (`"googleAnalytics": "G-..."`) and Meta Pixel (`"metaPixel": "..."`, in quotes). Both are off. When on, each gets its own box in the question, starts only after a yes, and appears in the privacy policy. In Google Analytics, turn off form interactions under enhanced measurement. Meta limits what sites about health and wellness may send, so its results may be poor. Ask a lawyer before turning either on, because a visit to this site can itself say something about a person's feelings.

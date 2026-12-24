@@ -11,6 +11,7 @@ export function legal(site) {
   const address = both(contact.address && (contact.address.th ? contact.address : { th: contact.address, en: contact.address }), "ที่อยู่ติดต่อ", "contact address");
   const changes = both(session.changes, "กติกาเลื่อนนัด ยกเลิก และมาสาย", "rules for rescheduling, cancelling and arriving late");
   const deposit = byStripe && site.deposit && { now: site.deposit.amount.toLocaleString("en-US"), later: (price - site.deposit.amount).toLocaleString("en-US"), hours: site.deposit.balanceHoursBefore };
+  const { googleAnalytics: ga, metaPixel: meta } = site.tracking ?? {};
   const place = both(session.place, "สถานที่ หรือช่องทางออนไลน์", "where we meet, or how to join online");
 
   return {
@@ -20,13 +21,21 @@ export function legal(site) {
         intro: "หน้านี้บอกว่า Gentle Aura เก็บข้อมูลอะไร ใช้ทำอะไร เก็บนานแค่ไหน และคุณขออะไรจากเราได้บ้าง ตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562",
         parts: [
           ["ใครดูแลข้อมูลของคุณ", ["ธนิตา ปิติวรรณ (โค้ชแก้ว) ในนาม Gentle Aura เป็นผู้ควบคุมข้อมูลส่วนบุคคล", `ติดต่อ: ${at.th}`, `ที่อยู่: ${address.th}`]],
-          ["ข้อมูลที่เราเก็บ", ["ชื่อ นามสกุล เบอร์โทรศัพท์ และอีเมล", "ข้อความที่คุณเลือกเขียนถึงเรา", pay("ยอดเงิน วิธีชำระ เลขอ้างอิงและลิงก์ใบเสร็จจาก Stripe เราไม่เห็นและไม่เก็บเลขบัตรหรือเลขบัญชีของคุณ", "รูปสลิปโอนเงิน ซึ่งอาจมีชื่อและเลขบัญชีบางส่วนของคุณ"), "วันและเวลาที่จอง และเวลาที่คุณให้ความยินยอม", "ข้อมูลทางเทคนิค เช่น หมายเลข IP ซึ่งระบบใช้ป้องกันการส่งข้อมูลซ้ำจำนวนมาก"]],
+          ["ข้อมูลที่เราเก็บ", ["ชื่อ นามสกุล เบอร์โทรศัพท์ และอีเมล", "ข้อความที่คุณเลือกเขียนถึงเรา", pay("ยอดเงิน วิธีชำระ เลขอ้างอิงและลิงก์ใบเสร็จจาก Stripe เราไม่เห็นและไม่เก็บเลขบัตรหรือเลขบัญชีของคุณ", "รูปสลิปโอนเงิน ซึ่งอาจมีชื่อและเลขบัญชีบางส่วนของคุณ"), "วันและเวลาที่จอง และเวลาที่คุณให้ความยินยอม", "ถ้าคุณยินยอมให้นับการเข้าชม: วันที่เข้ามา มาจากเว็บหรือลิงก์ไหน อ่านส่วนไหน ไปถึงขั้นไหนของการจอง ชนิดของอุปกรณ์ และภาษา", "ข้อมูลทางเทคนิค เช่น หมายเลข IP ซึ่งระบบใช้ป้องกันการส่งข้อมูลซ้ำจำนวนมาก"]],
           ["ข้อมูลสุขภาพ", ["เราไม่ขอข้อมูลสุขภาพหรืออาการผ่านเว็บไซต์ กรุณาอย่าเขียนลงในช่องข้อความ หากคุณเขียนมา คุณขอให้เราลบได้ทันที"]],
-          ["เราใช้ข้อมูลทำอะไร", ["จัดการการจอง ตรวจสอบการชำระเงิน และติดต่อเรื่องนัด ซึ่งจำเป็นต่อการให้บริการที่คุณขอ", "ป้องกันการใช้งานเว็บไซต์ในทางที่ผิด ซึ่งเป็นประโยชน์โดยชอบด้วยกฎหมายของเรา", "เราไม่ใช้ข้อมูลเพื่อโฆษณา และไม่ขายข้อมูลให้ใคร"]],
-          ["ใครช่วยเราเก็บข้อมูล", [pay("Cloudflare เก็บข้อมูลการจอง", "Cloudflare เก็บข้อมูลการจองและรูปสลิป"), ...pay(["Stripe รับชำระเงิน ส่งใบเสร็จ และคืนเงิน เราส่งอีเมลและเลขที่การจองของคุณให้ Stripe ส่วนข้อมูลบัตรหรือบัญชี คุณให้กับ Stripe โดยตรง"], []), "Google Calendar เก็บวันเวลานัดและชื่อต้นของคุณ ในปฏิทินส่วนตัวของโค้ช", "ผู้ให้บริการเหล่านี้อาจเก็บข้อมูลไว้นอกประเทศไทย"]],
-          ["เก็บนานแค่ไหน", [`ถ้ายังไม่ชำระเงิน เราลบข้อมูลหลัง ${keep.unfinishedDays} วัน`, `ถ้าชำระเงินแล้ว เราลบข้อมูล${pay("", "และสลิป")}หลังวันนัด ${keep.finishedDays} วัน เว้นแต่กฎหมายกำหนดให้เก็บนานกว่านั้น`]],
+          ["เราใช้ข้อมูลทำอะไร", ["จัดการการจอง ตรวจสอบการชำระเงิน และติดต่อเรื่องนัด ซึ่งจำเป็นต่อการให้บริการที่คุณขอ", "ป้องกันการใช้งานเว็บไซต์ในทางที่ผิด ซึ่งเป็นประโยชน์โดยชอบด้วยกฎหมายของเรา", "นับการเข้าชมเพื่อทำเว็บให้ดีขึ้น เฉพาะเมื่อคุณยินยอม", meta ? "วัดผลโฆษณาบน Facebook และ Instagram เฉพาะเมื่อคุณยินยอม เราไม่ขายข้อมูลให้ใคร" : "เราไม่ใช้ข้อมูลเพื่อโฆษณา และไม่ขายข้อมูลให้ใคร"]],
+          ["ใครช่วยเราเก็บข้อมูล", [pay("Cloudflare เก็บข้อมูลการจองและการนับการเข้าชม", "Cloudflare เก็บข้อมูลการจอง รูปสลิป และการนับการเข้าชม"), ...(ga ? ["Google Analytics นับการเข้าชม เฉพาะเมื่อคุณยินยอมข้อนี้"] : []), ...(meta ? ["Meta วัดผลโฆษณา เฉพาะเมื่อคุณยินยอมข้อนี้"] : []), ...pay(["Stripe รับชำระเงิน ส่งใบเสร็จ และคืนเงิน เราส่งอีเมลและเลขที่การจองของคุณให้ Stripe ส่วนข้อมูลบัตรหรือบัญชี คุณให้กับ Stripe โดยตรง"], []), "Google Calendar เก็บวันเวลานัดและชื่อต้นของคุณ ในปฏิทินส่วนตัวของโค้ช", "ผู้ให้บริการเหล่านี้อาจเก็บข้อมูลไว้นอกประเทศไทย"]],
+          ["เก็บนานแค่ไหน", [`ถ้ายังไม่ชำระเงิน เราลบข้อมูลหลัง ${keep.unfinishedDays} วัน`, `ถ้าชำระเงินแล้ว เราลบข้อมูล${pay("", "และสลิป")}หลังวันนัด ${keep.finishedDays} วัน เว้นแต่กฎหมายกำหนดให้เก็บนานกว่านั้น`, `ข้อมูลการเข้าชม เราลบหลัง ${keep.visitDays} วัน หรือทันทีที่คุณเปลี่ยนเป็นไม่ยินยอม`]],
           ["สิทธิของคุณ", ["ขอดูหรือขอสำเนา ขอแก้ไข ขอลบ ขอระงับหรือคัดค้านการใช้ และขอโอนย้ายข้อมูล", "ถอนความยินยอมได้ทุกเมื่อ โดยไม่กระทบสิ่งที่ทำไปก่อนหน้านั้น", `ติดต่อเราที่ ${at.th}`, "ร้องเรียนต่อสำนักงานคณะกรรมการคุ้มครองข้อมูลส่วนบุคคล (สคส.) ได้"]],
-          ["คุกกี้", ["หน้าเว็บไม่ใช้คุกกี้เพื่อโฆษณาหรือติดตาม ระหว่างจอง เบราว์เซอร์จะจำขั้นตอนไว้ในแท็บนั้นเท่านั้น และลืมเมื่อปิดแท็บ"]],
+          ["คุกกี้", [
+            "เราเก็บข้อมูลเล็ก ๆ ไว้ในเบราว์เซอร์ของคุณ ซึ่งทำหน้าที่เหมือนคุกกี้",
+            "จำเป็น ไม่ต้องขอความยินยอม: ขั้นตอนการจองของคุณ ลืมเมื่อปิดแท็บ และคำตอบเรื่องคุกกี้ เก็บ 1 ปีแล้วถามใหม่",
+            `นับการเข้าชม เฉพาะเมื่อคุณยินยอม: เลขสุ่มหนึ่งชุดเพื่อไม่ให้นับคุณซ้ำ เก็บ ${keep.visitDays} วัน และเลขของการเข้าชมครั้งนั้น ลืมเมื่อปิดแท็บ`,
+            "เราไม่บันทึกสิ่งที่คุณพิมพ์ อารมณ์ที่คุณแตะ หรือหมายเลข IP ในการนับ และไม่โยงการนับกับชื่อหรือการจองของคุณ",
+            ...(ga ? ["Google Analytics เฉพาะเมื่อคุณยินยอมข้อนี้: คุกกี้ _ga ของ Google เก็บได้ถึง 2 ปี"] : []),
+            ...(meta ? ["Meta Pixel เฉพาะเมื่อคุณยินยอมข้อนี้: คุกกี้ _fbp ของ Meta เก็บได้ถึง 90 วัน"] : []),
+            "ไม่ยินยอมก็ใช้เว็บและจองได้เหมือนเดิมทุกอย่าง เปลี่ยนใจได้ทุกเมื่อที่ปุ่ม ตั้งค่าคุกกี้ ท้ายหน้า ถ้าเปลี่ยนเป็นไม่ยินยอม เราลบการนับที่ผ่านมาของเบราว์เซอร์นี้ด้วย",
+          ]],
         ],
       },
       en: {
@@ -34,13 +43,21 @@ export function legal(site) {
         intro: "This page says what Gentle Aura keeps about you, what it is used for, how long it stays and what you can ask of us, under Thailand's Personal Data Protection Act B.E. 2562 (2019).",
         parts: [
           ["Who looks after your data", ["Thanita Pitiwan (Kaew), trading as Gentle Aura, is the data controller.", `Contact: ${at.en}`, `Address: ${address.en}`]],
-          ["What we keep", ["Your first and last name, phone number and email", "Any message you choose to write", pay("The amount, payment method, reference number and receipt link from Stripe. We never see or keep your card or bank account number.", "Your payment slip, which may show your name and part of an account number"), "The day and time you book, and when you gave consent", "Technical data such as your IP address, used to stop repeated automated requests"]],
+          ["What we keep", ["Your first and last name, phone number and email", "Any message you choose to write", pay("The amount, payment method, reference number and receipt link from Stripe. We never see or keep your card or bank account number.", "Your payment slip, which may show your name and part of an account number"), "The day and time you book, and when you gave consent", "If you agree to be counted: the day of your visit, the site or link you came from, which parts you read, how far you got in booking, the kind of device, and the language", "Technical data such as your IP address, used to stop repeated automated requests"]],
           ["Health information", ["We do not ask for health information or symptoms on this website. Please leave them out of the message box. If you do send any, you can ask us to erase it at once."]],
-          ["What we use it for", ["Arranging your booking, checking payment and contacting you about it, which we need in order to give you the service you asked for", "Preventing misuse of the website, which is our legitimate interest", "We do not use your data for advertising and never sell it."]],
-          ["Who helps us keep it", [pay("Cloudflare stores bookings.", "Cloudflare stores bookings and payment slips."), ...pay(["Stripe takes payments, sends receipts and returns refunds. We give Stripe your email and booking number. You give your card or bank details to Stripe directly."], []), "Google Calendar holds the time of your session and your first name, in the coach's private calendar.", "These companies may store data outside Thailand."]],
-          ["How long we keep it", [`If you do not pay, your details are erased after ${keep.unfinishedDays} days.`, `If you pay, your details${pay("", " and slip")} are erased ${keep.finishedDays} days after the session, unless the law requires longer.`]],
+          ["What we use it for", ["Arranging your booking, checking payment and contacting you about it, which we need in order to give you the service you asked for", "Preventing misuse of the website, which is our legitimate interest", "Counting visits to improve the website, only if you agree", meta ? "Measuring ads on Facebook and Instagram, only if you agree. We never sell your data." : "We do not use your data for advertising and never sell it."]],
+          ["Who helps us keep it", [pay("Cloudflare stores bookings and visit counts.", "Cloudflare stores bookings, payment slips and visit counts."), ...(ga ? ["Google Analytics counts visits, only if you agree to it."] : []), ...(meta ? ["Meta measures ads, only if you agree to it."] : []), ...pay(["Stripe takes payments, sends receipts and returns refunds. We give Stripe your email and booking number. You give your card or bank details to Stripe directly."], []), "Google Calendar holds the time of your session and your first name, in the coach's private calendar.", "These companies may store data outside Thailand."]],
+          ["How long we keep it", [`If you do not pay, your details are erased after ${keep.unfinishedDays} days.`, `If you pay, your details${pay("", " and slip")} are erased ${keep.finishedDays} days after the session, unless the law requires longer.`, `Visit counts are erased after ${keep.visitDays} days, or as soon as you change your choice to no.`]],
           ["Your rights", ["You can ask to see, copy, correct, erase, restrict, object to or move your data.", "You can withdraw consent at any time. This does not affect what was done before.", `Contact us: ${at.en}`, "You can also complain to Thailand's Personal Data Protection Committee (PDPC)."]],
-          ["Cookies", ["These pages use no advertising or tracking cookies. While you book, your browser remembers your step in that tab only, and forgets it when you close the tab."]],
+          ["Cookies", [
+            "We keep small pieces of data in your browser, which work like cookies.",
+            "Needed, so we do not ask: your step in the booking, forgotten when you close the tab, and your answer about cookies, kept for 1 year before we ask again.",
+            `Counting visits, only if you agree: a random number so that you are not counted twice, kept for ${keep.visitDays} days, and a number for that visit, forgotten when you close the tab.`,
+            "The count never records what you type, which emotions you tap or your IP address, and is not linked to your name or booking.",
+            ...(ga ? ["Google Analytics, only if you agree to it: Google's _ga cookies, kept for up to 2 years."] : []),
+            ...(meta ? ["Meta Pixel, only if you agree to it: Meta's _fbp cookie, kept for up to 90 days."] : []),
+            "If you decline, the site and booking work exactly the same. You can change your mind at any time with Cookie settings at the foot of the page. If you change to no, we also erase what this browser was counted for before.",
+          ]],
         ],
       },
     },

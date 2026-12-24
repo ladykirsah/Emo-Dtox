@@ -23,6 +23,11 @@ const pictureFile = (name) => (file(name) ? "media/" + file(name) : !site.live &
 const film = (name) => file(name, /\.(mp4|mov|webm)$/i);
 const LANGS = ["th", "en"];
 
+// ---- Outside counting, off unless site.json has a number ----
+const { googleAnalytics: ga, metaPixel: meta } = site.tracking ?? {};
+if (ga && !/^G-[A-Z0-9]{4,20}$/.test(ga)) throw new Error('tracking.googleAnalytics: must look like "G-XXXXXXX"');
+if (meta && !/^\d{6,20}$/.test(meta)) throw new Error("tracking.metaPixel: must be the Pixel's number, in quotes");
+
 // ---- What is missing ----
 const { contact, session, coach, booking } = site;
 const flowers = ["anger", "sadness", "fear", "guilt", "hurt"];
@@ -168,6 +173,7 @@ const tidy = (css) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\n\s*/g, "\n").
 const css = stamp("styles.css", tidy(await readFile("src/styles.css", "utf8")));
 const read = (f) => readFile("src/" + f, "utf8");
 const js = stamp("site.js", (await Promise.all([read(demo ? "api-demo.js" : "api.js"), read("emotions.js"), read("app.js")])).join("\n"));
+const visitsJs = stamp("visits.js", (demo ? "globalThis.demoVisits = async () => {}; // the preview counts nothing\n" : "") + (await read("visits.js")));
 const mark = 'document.documentElement.classList.add("js")';
 const markHash = `'sha256-${createHash("sha256").update(mark).digest("base64")}'`;
 
@@ -215,7 +221,7 @@ const values = (lang, root) => ({
     (storyFilm ? `<video class="film" controls playsinline preload="none" src="${root}${storyFilm}" aria-label="${lang === "th" ? "โค้ชแก้วทักทาย" : "A hello from Kaew, in Thai"}"></video>` : ""),
   reviews: !reviewsShown
     ? ""
-    : `<section class="reviews wrap" id="reviews"><h2>${bi("span", "ข้อความจากลูกค้า", "Messages from clients")}</h2>` +
+    : `<section class="reviews wrap" id="reviews" data-see="reviews"><h2>${bi("span", "ข้อความจากลูกค้า", "Messages from clients")}</h2>` +
       (showChats
         ? bi("p", "ข้อความที่ส่งถึงโค้ชแก้วหลังเซสชัน แตะเพื่ออ่านขนาดใหญ่ ความรู้สึกของแต่ละคนไม่เหมือนกัน", "Sent to Kaew after a session, in Thai. Tap one to read it larger. Every person's experience is different.") +
           `<ul>${chats.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog"><figure class="slot" data-img="images/${n}.jpg" data-alt-th="ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว" data-alt-en="Message from client ${i + 1} to Kaew, in Thai"></figure></button></li>`).join("")}</ul></section>`
@@ -254,8 +260,21 @@ const values = (lang, root) => ({
   planData: deposit ? ` data-deposit="${deposit.amount * 100}" data-hours="${deposit.balanceHoursBefore}" data-price="${site.price * 100}"` : "",
   "price-th": price.th,
   "price-en": price.en,
-  scripts: `<script src="${root}${js}"></script>`,
+  scripts: `<script src="${root}${visitsJs}"></script>\n<script src="${root}${js}"></script>`,
+  cookies: cookies(lang, root),
 });
+
+// The question before anything is counted. Saying no is as easy as saying yes, and each outside company is asked about on its own.
+function cookies(lang, root) {
+  const t = (th, en) => (lang === "th" ? th : en);
+  const others = [ga && ["google", t("ให้ Google Analytics นับการเข้าชมด้วย ข้อมูลไปที่ Google", "Let Google Analytics count visits too. Google receives the data")], meta && ["meta", t("ให้ Meta วัดผลโฆษณาบน Facebook และ Instagram ข้อมูลไปที่ Meta", "Let Meta measure ads on Facebook and Instagram. Meta receives the data")]].filter(Boolean);
+  const ticks = others.length ? `<fieldset><legend>${t("เลือกได้ทีละข้อ", "Choose one by one")}</legend>${[["visits", t("ให้ Gentle Aura นับการเข้าชม", "Let Gentle Aura count visits")], ...others].map(([value, text]) => `<label><input type="checkbox" value="${value}"> ${text}</label>`).join("")}</fieldset>` : "";
+  return `<section class="cookies" id="cookies" tabindex="-1" aria-labelledby="cookiesTitle" data-days="${site.keep.visitDays}"${ga ? ` data-google="${ga}"` : ""}${meta ? ` data-meta="${meta}"` : ""} hidden>
+  <div><h2 id="cookiesTitle">${t("ขอนับการเข้าชมได้ไหม", "May we count your visit?")}</h2>
+  <p>${t("เราอยากรู้ว่าคนเจอเว็บนี้จากไหนและอ่านส่วนไหน เพื่อทำให้ดีขึ้น เราไม่เก็บสิ่งที่คุณพิมพ์หรืออารมณ์ที่คุณแตะ", "We would like to know how people find this site and which parts they read, to make it better. We do not keep what you type or which emotions you tap.")} <a href="${root}${home[lang]}privacy${demo ? ".html" : ""}#cookies-used">${t("อ่านเพิ่ม", "Read more")}</a></p>${ticks}</div>
+  <div class="two"><button type="button" id="cookiesNo">${t("ไม่ยินยอม", "Decline")}</button>${ticks ? `<button type="button" id="cookiesSome">${t("ตามที่เลือก", "Only my choices")}</button>` : ""}<button type="button" id="cookiesYes">${ticks ? t("ยินยอมทั้งหมด", "Accept all") : t("ยินยอม", "Accept")}</button></div>
+</section>`;
+}
 
 const words = {
   th: { title: "ปล่อยวางอดีต คลายปมในใจ กับโค้ชส่วนตัว 1:1 | Gentle Aura", about: `เซสชัน emotional detox ส่วนตัวกับโค้ชแก้ว สำหรับคนที่ยังปล่อยวางอดีตไม่ได้ โกรธ เสียใจ หรือรู้สึกผิดกับเรื่องเดิม ประมาณ 3 ชั่วโมง ${price.th}`, session: "เซสชัน emotional detox ส่วนตัว 1:1", kind: "การโค้ชส่วนตัว", describes: "เซสชันโค้ชส่วนตัว 1:1 ประมาณ 3 ชั่วโมง ด้วยแนวทาง NLP และ Time Line Therapy® ไม่ใช่การรักษาโรค และไม่ทดแทนแพทย์หรือจิตแพทย์", job: "โค้ช" },
@@ -344,14 +363,16 @@ for (const lang of LANGS) {
 ${head(lang, base, { title: title + " | Gentle Aura", path: name })}
 </head>
 <body>
+${name === "privacy" || name === "terms" ? cookies(lang, base) : ""}
 ${homeLinks(top).replace(/(<a class="lang" href=")[^"]*/, `$1${base}${home[other]}${name}${demo ? ".html" : ""}`)}
 <main id="main" class="wrap paper-page">
 <h1>${title}</h1>
 ${site.legalApproved ? "" : `<p class="draft">${lang === "th" ? "ฉบับร่าง: รอโค้ชและนักกฎหมายตรวจก่อนใช้จริง" : "Draft: to be checked by the coach and a lawyer before use"}</p>`}
 <p>${say(intro)}</p>
-${parts.map(([h, items]) => `<h2>${esc(h)}</h2>\n<ul>${items.map((i) => `<li>${say(i)}</li>`).join("")}</ul>`).join("\n")}
+${parts.map(([h, items]) => `<h2${["คุกกี้", "Cookies"].includes(h) ? ' id="cookies-used"' : ""}>${esc(h)}</h2>\n<ul>${items.map((i) => `<li>${say(i)}</li>`).join("")}</ul>`).join("\n")}
 </main>
 ${homeLinks(bottom)}
+<script src="${base}${visitsJs}"></script>
 </body>
 </html>
 `,
@@ -413,7 +434,10 @@ files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8
 
 // ---- The coach's booking list ----
 const adminJs = stamp("admin/admin.js", (demo ? await read("admin/demo.js") : "") + (await read("admin/admin.js")));
-files.set("admin/index.html", (await read("admin/index.html")).replace("{{css}}", (demo ? "../" : "/") + css).replace("{{js}}", (demo ? "../" : "/") + adminJs));
+const resultsJs = stamp("admin/results.js", (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
+const staffPage = async (name, script) => (await read(`admin/${name}.html`)).replace("{{css}}", (demo ? "../" : "/") + css).replace("{{js}}", (demo ? "../" : "/") + script).replace("{{bookings}}", demo ? "index.html" : "/admin/").replace("{{visits}}", demo ? "visits.html" : "/admin/visits");
+files.set("admin/visits.html", await staffPage("visits", resultsJs));
+files.set("admin/index.html", await staffPage("index", adminJs));
 
 if (!demo) {
   files.set("robots.txt", site.live ? `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api\n\nSitemap: ${url}/sitemap.xml\n` : "User-agent: *\nDisallow: /\n");
@@ -421,8 +445,10 @@ if (!demo) {
     const pages = ["", "privacy", "terms"].flatMap((p) => LANGS.map((l) => `  <url><loc>${url}/${home[l]}${p}</loc></url>`));
     files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.join("\n")}\n</urlset>\n`);
   }
-  const csp = `default-src 'none'; script-src 'self' ${markHash}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
-  files.set("_headers", `/*\n  Content-Security-Policy: ${csp}\n  Strict-Transport-Security: max-age=31536000\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n${["/images/*", "/films/*", "/fonts/*", "/styles-*", "/site-*", "/bill-*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable`).join("\n")}\n/images/share.jpg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n`);
+  const outside = (...hosts) => hosts.map((h) => " " + h).join("");
+  const [scripts, places] = [outside(...(ga ? ["https://www.googletagmanager.com"] : []), ...(meta ? ["https://connect.facebook.net"] : [])), outside(...(ga ? ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com"] : []), ...(meta ? ["https://www.facebook.com"] : []))];
+  const csp = `default-src 'none'; script-src 'self' ${markHash}${scripts}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:${places}; media-src 'self'; font-src 'self'; connect-src 'self'${places}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+  files.set("_headers", `/*\n  Content-Security-Policy: ${csp}\n  Strict-Transport-Security: max-age=31536000\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n${["/images/*", "/films/*", "/fonts/*", "/styles-*", "/site-*", "/bill-*", "/visits-*"].map((p) => `${p}\n  Cache-Control: public, max-age=31536000, immutable`).join("\n")}\n/images/share.jpg\n  ! Cache-Control\n  Cache-Control: public, max-age=86400\n`);
 }
 
 for (const [path, content] of files) {

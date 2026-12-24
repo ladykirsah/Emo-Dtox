@@ -102,6 +102,8 @@
     ticket = null;
     sessionStorage.removeItem("booking");
   };
+  // Heard by visits.js, which keeps it only for people who agreed to be counted.
+  const mark = (what) => document.dispatchEvent(new CustomEvent("mark", { detail: what }));
   const panes = ["f3", "f1", "f2", "f4"].map($);
 
   const troubles = {
@@ -158,6 +160,7 @@
   }
   function go(to, quietly) {
     step = to;
+    if (to) mark([, "step:details", "step:pay", "booked"][to]);
     keep({ step });
     panes.forEach((p, i) => (p.hidden = i !== to));
     [...$("steps").children].forEach((li, i) => {
@@ -223,6 +226,7 @@
   };
   $("f2").onsubmit = (e) => {
     e.preventDefault();
+    if (!$("slip") || $("slip").files.length) mark("step:paypage");
     if (!$("slip")) return run(e.target, "f2-e", async () => settle(await api.pay(ticket, plan())));
     const [file] = $("slip").files;
     if (!file) {

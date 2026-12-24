@@ -43,8 +43,10 @@
   "reviewsAllowed": false,
   "keep": {
     "unfinishedDays": 30,
-    "finishedDays": 365
+    "finishedDays": 365,
+    "visitDays": 180
   },
+  "tracking": { "googleAnalytics": null, "metaPixel": null },
   "legalApproved": false,
   "textApproved": false
 }

@@ -4,6 +4,7 @@ import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js
 import { byStripe, catchUp, closePage, freshReceipt, giveBack, hear, moneyOf, paymentPage, readMessage, standing } from "./stripe.js";
 import { depositFor, ledger, pendingRefund, reminder, share } from "./terms.js";
 import { bangkokDay, openTimes } from "./times.js";
+import { forget, forgetOld, record, results as visitResults } from "./visits.js";
 
 const SLIP_LIMIT = 8 * 1024 * 1024;
 const REMIND_AT = "0 2 * * *"; // 09:00 in Bangkok, one of the two times in wrangler.jsonc
@@ -159,6 +160,14 @@ async function client(request, env, ctx, path) {
   }
 
   const who = request.headers.get("CF-Connecting-IP") ?? "local";
+  // Visits have a limit of their own, so that counting never stands in the way of a booking.
+  if (path === "/api/visits") {
+    if (!["POST", "DELETE"].includes(method)) throw new Refused(405, "method");
+    if (!(await env.VISIT_LIMIT.limit({ key: who })).success) throw new Refused(429, "slow-down");
+    const data = await body(request);
+    if (!(await (method === "POST" ? record(env, data, new URL(origin).hostname.replace(/^www\./, "")) : forget(env, data.visitor)))) throw new Refused(400, "visit");
+    return json({ ok: true });
+  }
   if (!(await env.LIMIT.limit({ key: who })).success) throw new Refused(429, "slow-down");
 
   if (method === "POST" && path === "/api/bookings") {
@@ -372,6 +381,11 @@ async function admin(request, env, path) {
     });
     return json({ bookings, calendar: site.booking.googleCalendar && connected(env), payment: site.payment });
   }
+  if (method === "GET" && path === "/admin/api/visits") {
+    const days = +searchParams.get("days");
+    if (![7, 30, 90].includes(days)) throw new Refused(400, "days");
+    return json({ ...(await visitResults(env, days)), keepDays: site.keep.visitDays, url: site.url ?? origin });
+  }
   const [, id, part] = path.match(/^\/admin\/api\/bookings\/([\w-]{36})(?:\/(slip|time|refund|receipt))?$/) ?? [];
   const row = id && (await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first());
   if (!row) throw new Refused(404, "not-found");
@@ -475,6 +489,7 @@ export default {
       .all();
     for (const row of results) if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
     await erase(env, results);
+    await forgetOld(env, bangkokDay(now, -site.keep.visitDays));
     log("old records erased", { count: results.length });
   },
 };

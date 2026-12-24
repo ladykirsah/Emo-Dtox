@@ -282,15 +282,15 @@ dd{margin:0}
 .outcome li p{margin-top:.25rem}
 
 /* who to talk to */
-table{width:100%;margin-top:2rem;border-collapse:collapse;table-layout:fixed;text-align:left}
-thead td{width:8.5rem}
-th,td{padding:1rem clamp(.75rem,2vw,1.5rem);border-top:1px solid var(--line);vertical-align:top}
-thead :is(th,td){border:0}
-thead th{color:var(--ink);font:400 1.0625rem/1.5 var(--serif)}
-tbody tr:last-child>*{border-bottom:1px solid var(--line)}
-tbody th{padding-left:0;color:var(--ink);font-weight:400}
-td small{display:none}
-tr>:nth-child(3){background:var(--sand);color:var(--ink)}
+.compare table{width:100%;margin-top:2rem;border-collapse:collapse;table-layout:fixed;text-align:left}
+.compare thead td{width:8.5rem}
+.compare :is(th,td){padding:1rem clamp(.75rem,2vw,1.5rem);border-top:1px solid var(--line);vertical-align:top}
+.compare thead :is(th,td){border:0}
+.compare thead th{color:var(--ink);font:400 1.0625rem/1.5 var(--serif)}
+.compare tbody tr:last-child>*{border-bottom:1px solid var(--line)}
+.compare tbody th{padding-left:0;color:var(--ink);font-weight:400}
+.compare td small{display:none}
+.compare tr>:nth-child(3){background:var(--sand);color:var(--ink)}
 
 /* coach */
 .coach{padding-block:clamp(3rem,5vw,4.5rem);background:var(--sand)}
@@ -529,12 +529,12 @@ footer .legal{display:flex;flex-wrap:wrap;gap:.35rem 2rem;padding-block:1.25rem 
   .process li::after{top:.3rem}
   .reviews ul{gap:1.5rem}
   .reviews li:nth-child(2){width:80%;margin-inline:auto}
-  table,tbody,tr,tbody th,tbody td{display:block}
-  thead{display:none}
-  tbody th{padding:1.25rem 0 .25rem;font:400 1.125rem/1.5 var(--serif)}
-  tbody td{padding:.5rem .75rem;border:0}
-  tbody tr:last-child>*{border:0}
-  td small{display:block;color:var(--gold-deep);font-size:.875rem}
+  .compare :is(table,tbody,tr,tbody th,tbody td){display:block}
+  .compare thead{display:none}
+  .compare tbody th{padding:1.25rem 0 .25rem;font:400 1.125rem/1.5 var(--serif)}
+  .compare tbody td{padding:.5rem .75rem;border:0}
+  .compare tbody tr:last-child>*{border:0}
+  .compare td small{display:block;color:var(--gold-deep);font-size:.875rem}
   .reader img{cursor:zoom-in}
   .reader.near .page img{width:240%;max-width:none;max-height:none;cursor:zoom-out}
   .fields{grid-template-columns:minmax(0,1fr)}
@@ -664,3 +664,67 @@ footer .legal{display:flex;flex-wrap:wrap;gap:.35rem 2rem;padding-block:1.25rem 
 .sheet .go{margin-top:1.5rem}
 
 #readerClose{margin-left:auto}
+
+/* The cookie question. Both answers look the same on purpose. */
+.cookies{position:fixed;z-index:30;inset:auto 0 0;display:flex;align-items:center;justify-content:space-between;margin:0;gap:1rem 3rem;max-height:80dvh;overflow:auto;padding:1.1rem var(--side) calc(1.1rem + env(safe-area-inset-bottom));border-top:1px solid var(--gold);background:var(--cream);color:var(--body);box-shadow:0 -.5rem 2rem #33142a1f}
+.cookies[hidden]{display:none}
+.cookies h2{font-size:1.125rem;line-height:1.5;color:var(--ink)}
+.cookies p{max-width:44rem;margin-top:.15rem;font-size:.9375rem;line-height:1.6}
+.cookies a{color:var(--gold-deep)}
+.cookies .two{flex:none;display:flex;gap:.75rem}
+.cookies fieldset~.two,.cookies:has(fieldset) .two{flex-wrap:wrap}
+.cookies button{flex:1 1 8.5rem;min-height:2.75rem;padding:.3rem 1.25rem;border:1px solid var(--plum);border-radius:2rem;background:#fff;color:var(--plum);font:400 1rem/1.4 var(--sans);white-space:nowrap;cursor:pointer}
+@media (min-width:56.01rem){.cookies button{min-width:9rem}}
+.cookies button:hover{background:var(--sand)}
+.cookies fieldset{margin:.75rem 0 0;padding:0;border:0;font-size:.9375rem}
+.cookies label{display:flex;align-items:center;gap:.6rem;min-height:2.25rem}
+.cookies input{width:1.15rem;height:1.15rem;accent-color:var(--plum)}
+html{scroll-padding-bottom:var(--cookies,0)}
+body{padding-bottom:var(--cookies,0)}
+.legal button{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.legal button:hover{text-decoration:underline}
+@media (max-width:56rem){.cookies{flex-direction:column;align-items:stretch}}
+
+/* The coach's results page */
+.desk-nav{display:flex;gap:1.5rem;margin-bottom:1.25rem}
+.desk-nav a{padding:.5rem 0;color:var(--body);text-decoration:none}
+.desk-nav [aria-current]{color:var(--ink);box-shadow:0 2px var(--gold)}
+.results h2{margin-top:2.75rem;font-size:1.25rem;color:var(--ink)}
+.results h2+p,.results .aside{max-width:40rem;font-size:.9375rem}
+.results .sum{margin-top:1rem;color:var(--ink);font-size:1.125rem;line-height:1.75;max-width:40rem}
+.figures{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem 2rem;margin-top:1.5rem;padding:1.1rem 0;border-block:1px solid var(--line)}
+.figures div{display:block;margin:0;padding:0;border:0}
+.figures dt{font-family:var(--sans);font-size:.9375rem;line-height:1.5}
+.figures dd{margin:0;color:var(--ink);font-size:1.75rem;line-height:1.4}
+.figures small{display:block;font-size:.875rem;line-height:1.5;color:var(--body)}
+.bars{--bar:#96406e;margin:1rem 0 0;padding:0;list-style:none}
+.bars li{display:grid;grid-template-columns:minmax(8.5rem,14rem) 1fr;align-items:center;gap:0 1rem;padding:.3rem 0;line-height:1.5}
+.bars .bar{display:flex;align-items:center;gap:.6rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.bars i{flex:none;width:calc((100% - 3.5rem)*var(--n));min-width:2px;height:1.1rem;border-radius:0 4px 4px 0;background:var(--bar)}
+.bars small{grid-column:2;font-size:.875rem;color:var(--body)}
+.columns{position:relative;display:flex;align-items:flex-end;gap:2px;height:11rem;margin:1.5rem 0 1.75rem 2.25rem;border-bottom:1px solid #b59f8c}
+.columns::before{content:"";position:absolute;inset:0;border-top:1px solid var(--line);pointer-events:none}
+.columns b{position:absolute;right:calc(100% + .5rem);top:0;transform:translateY(-50%);font-weight:400;font-size:.875rem;color:var(--body)}
+.columns b+b{top:100%}
+.columns span{position:relative;flex:1;display:flex;align-items:flex-end;justify-content:center;height:100%;min-width:0}
+.columns span:hover{background:#33142a0d}
+.columns i{width:100%;max-width:1.5rem;height:calc(100%*var(--n));border-radius:4px 4px 0 0;background:#96406e}
+.columns em{position:absolute;top:100%;left:50%;margin-top:.3rem;transform:translateX(-50%);font-style:normal;font-size:.8125rem;white-space:nowrap}
+.columns span:first-of-type em{left:0;transform:none}
+.columns span:last-of-type em{left:auto;right:0;transform:none}
+.columns u{position:absolute;z-index:2;bottom:calc(100%*var(--n) + .4rem);left:50%;display:none;padding:.2rem .6rem;border-radius:.4rem;background:var(--plum);color:#fff;font-size:.875rem;text-decoration:none;white-space:nowrap;transform:translateX(-50%);pointer-events:none}
+.columns span:hover u{display:block}
+.columns span:nth-of-type(-n+4) u{left:0;transform:none}
+.columns span:nth-last-of-type(-n+4) u{left:auto;right:0;transform:none}
+.scroll{overflow-x:auto}
+.results table{width:100%;margin-top:1rem;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.results :is(th,td){padding:.5rem .75rem .5rem 0;border-bottom:1px solid var(--line);font-weight:400;text-align:left}
+.results :is(th,td):not(:first-child){text-align:right}
+.results th{font-size:.9375rem}
+.results td{color:var(--ink)}
+.results details{margin-top:.75rem;border:0}
+.results summary{width:max-content;padding:.5rem 0;cursor:pointer}
+.maker{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem}
+.maker :is(select,input){display:block;width:100%;height:3rem;margin-top:.3rem;padding:0 .8rem;border:1px solid #b59f8c;border-radius:.4rem;background:#fff;color:var(--ink);font:400 1rem var(--sans)}
+.maker output{grid-column:1/-1;overflow-wrap:anywhere;padding:.75rem 1rem;border-radius:.4rem;background:var(--sand);color:var(--ink)}
+@media (max-width:44rem){.figures{grid-template-columns:1fr 1fr}.bars li{grid-template-columns:1fr}.bars small{grid-column:1}.maker{grid-template-columns:1fr}}

@@ -11,6 +11,7 @@ import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import Stripe from "stripe";
 import { openTimes } from "../worker/times.js";
 import { depositFor, dueAt, ledger, reminder, share } from "../worker/terms.js";
+import { sourceOf } from "../worker/visits.js";
 import { outsideBusy, roomy } from "../worker/calendar.js";
 
 const site = JSON.parse(await readFile("site.json", "utf8"));
@@ -57,6 +58,19 @@ if (!existsSync("dist/index.html")) throw new Error("run npm run build first");
   assert.equal(reminder(owes, { ...row, reminded: 2 }, hours(1)), 0);
   assert.equal(reminder(owes, row, due + 25 * 3600e3), 0, "the session has begun");
   assert.equal(reminder({ owed: 0, due }, row, hours(1)), 0);
+}
+
+// ---- Where a visit came from ----
+{
+  const from = (data) => Object.values(sourceOf(data, "aura.example")).join(",");
+  assert.equal(from({ site: "google.co.th" }), "search,,,");
+  assert.equal(from({ site: "gemini.google.com" }), "ai,,,");
+  assert.equal(from({ site: "l.facebook.com", from: "LINE", medium: "message", campaign: " ปีใหม่ 2027 " }), "line,,message,ปีใหม่ 2027", "a campaign link wins");
+  assert.equal(from({ app: "instagram" }), "instagram,,,");
+  assert.equal(from({ site: "blog.example" }), "other,blog.example,,");
+  assert.equal(from({ site: "notfacebook.com" }), "other,notfacebook.com,,");
+  for (const own of ["aura.example", "checkout.stripe.com", undefined]) assert.equal(from({ site: own }), "direct,,,");
+  assert.equal(from({ from: "=HYPERLINK(1)", campaign: "<b>", app: "made-up" }), "direct,,,", "strange words are dropped");
 }
 
 // ---- Pretend Google and pretend Cloudflare Access ----
@@ -581,6 +595,32 @@ try {
     await fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
     await until(() => !eventOf(a.id), "the event is still there");
     assert.ok((await days()).some((d) => d.day === slot.day && d.times.includes(slot.time)), "the time is free again");
+  });
+  await step("visits are counted without names, shown to the coach, and erased when someone says no", async () => {
+    const [me, other_, one, two, three] = Array.from({ length: 5 }, () => crypto.randomUUID());
+    const send = (data, method = "POST") => ask(method, "/api/visits", { body: { visitor: me, visit: one, wording: 1, device: "phone", lang: "th", marks: [], ...data } });
+    const see = async (days = 30) => (await ask("GET", "/admin/api/visits?days=" + days, staff)).data;
+    assert.equal((await send({ from: "facebook", campaign: "new-year", marks: ["see:start", "see:anger", "step:details", "first name", "see:start"] })).status, 200);
+    await send({ from: "line", marks: ["booked"] }); // the same visit keeps the source it started with
+    await send({ visit: two, site: "google.com" }); // the same person again
+    await send({ visitor: other_, visit: three, site: "google.com", device: "computer", marks: ["see:coach"] });
+    await send({ visitor: other_, visit: one, marks: ["click:line"] }); // not their visit
+    for (const bad of [{ visitor: "me" }, { visit: "' OR 1=1" }, { marks: "booked" }]) assert.equal((await send(bad)).status, 400);
+    let page = await see();
+    assert.deepEqual([page.people, page.steps, page.daily.map((d) => d.visits)], [2, [2, 1, 1, 1, 1, 1], [3]]);
+    assert.deepEqual(page.sources, [{ source: "facebook", people: 1, started: 1, booked: 1 }, { source: "search", people: 1, started: 0, booked: 0 }].sort((a, b) => page.sources.findIndex((s) => s.source === a.source) - page.sources.findIndex((s) => s.source === b.source)));
+    assert.deepEqual(page.campaigns, [{ campaign: "new-year", source: "facebook", people: 1, started: 1, booked: 1 }]);
+    assert.deepEqual(page.marks.map((m) => m.what).sort(), ["booked", "see:coach", "see:start", "step:details"], "nothing outside the list is kept");
+    assert.ok(!JSON.stringify(page).includes(me));
+    if (byStripe) assert.ok(page.real.bookings > 0 && page.real.money > 0, "paid bookings come from the booking list");
+    assert.equal((await ask("GET", "/admin/api/visits?days=30")).status, 403);
+    assert.equal((await ask("GET", "/admin/api/visits?days=9999", staff)).status, 400);
+    assert.equal((await send({ marks: undefined, visit: undefined }, "DELETE")).status, 200);
+    page = await see();
+    assert.deepEqual([page.people, page.marks.map((m) => m.what)], [1, ["see:coach"]]);
+    sql(`UPDATE visits SET day='2020-01-01'`);
+    await fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
+    await until(() => sql("SELECT COUNT(*) AS n FROM visits UNION ALL SELECT COUNT(*) FROM marks").every((r) => r.n === 0), "old visits are still there");
   });
   await step("deleting a person removes the record, the slip and the event", async () => {
     const { data } = await ask("GET", "/admin/api/bookings", staff);
