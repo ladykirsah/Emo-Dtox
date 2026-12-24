@@ -399,6 +399,25 @@ details p{padding-bottom:1.25rem}
 .stripe-sample dl div{grid-template-columns:minmax(0,1fr) auto}
 .stripe-sample svg{width:4rem;fill:none;stroke:var(--gold);stroke-width:1.7;stroke-linejoin:round}
 .stripe-sample div>p{color:var(--cream);font:400 1.125rem/1.5 var(--serif)}
+.plans{margin:0 0 1.25rem;padding:0;border:0}
+.plans legend{margin-bottom:.6rem;color:var(--ink)}
+.plans label{display:block;position:relative;cursor:pointer}
+.plans label+label{margin-top:.7rem}
+.plans input{position:absolute;top:1.35rem;left:1.1rem;width:1.15rem;height:1.15rem;accent-color:var(--plum)}
+.plans label>span{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:.1rem 1rem;padding:1rem 1.2rem 1rem 3.2rem;border:1px solid var(--line);border-radius:.6rem;background:#fff;transition:border-color .25s,background .25s}
+.plans :checked+span{border-color:var(--plum);background:var(--sand);box-shadow:0 0 0 1px var(--plum)}
+.plans :focus-visible+span{outline:2px solid var(--gold-deep);outline-offset:3px}
+.plans b{color:var(--ink);font-weight:400}
+.plans strong{color:var(--ink);font:400 1.375rem/1.4 var(--serif);white-space:nowrap}
+.plans small{grid-column:1/-1;font-size:.9375rem;line-height:1.6}
+.split{margin:.6rem 0 1.25rem;max-width:24rem;font-size:.9375rem}
+.chosen.rest{margin-top:1.75rem}
+.rest a{display:inline-block;margin-top:.4rem;color:var(--gold-deep)}
+.chosen .btn{margin-top:.8rem}
+.bill .paid{margin:1rem 0 0;padding:0;list-style:none}
+.bill .paid li{margin:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;padding:.6rem 0;border-top:1px solid var(--line);color:var(--ink)}
+.paid .btn{margin:0}
+#billRest{margin:1.25rem 0 0}
 .bill .mail{color:var(--ink);font-size:.9375rem;line-height:1.65;overflow-wrap:anywhere}
 .mail b{font-weight:400;text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:.25em}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem;margin-bottom:1.25rem}

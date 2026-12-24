@@ -233,6 +233,7 @@
       <div>
         <h2><span data-en="One session,">หนึ่งเซสชัน</span> <span data-en="what to expect">มีอะไรบ้าง</span></h2>
         <p class="sum"><strong>{{price}}</strong> <span data-en="per person, per session">ต่อคน ต่อเซสชัน</span></p>
+        {{depositLine}}
         <a class="btn" href="#start" data-en="Register">ลงทะเบียน</a>
       </div>
       <dl>
@@ -315,8 +316,12 @@
         <form id="f2" novalidate hidden>
           <h3 tabindex="-1" data-en="Payment">ชำระเงิน</h3>
           <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b><small data-en="We hold it for you for 30 minutes while you pay.">เรากันไว้ให้ 30 นาทีระหว่างที่คุณชำระเงิน</small></p>
+          <fieldset id="plan" class="plans"{{planData}}>
+            <legend data-en="How would you like to pay?">อยากจ่ายแบบไหน</legend>
+            <label><input type="radio" name="plan" value="full" checked><span><b data-en="Pay in full">จ่ายเต็มจำนวน</b><strong>{{price}}</strong></span></label>
+            <label id="planDeposit"><input type="radio" name="plan" value="deposit"><span><b data-en="Pay a deposit first">จ่ายมัดจำก่อน</b><strong>{{deposit}}</strong><small id="planRest"></small></span></label>
+          </fieldset>
           <div class="pay plain">
-            <strong>{{price}}</strong>
             <p data-en="Pay by PromptPay or card on Stripe&#39;s secure page. This website never sees your card or bank details.">จ่ายด้วยพร้อมเพย์หรือบัตร บนหน้าชำระเงินที่ปลอดภัยของ Stripe เว็บไซต์นี้ไม่เห็นข้อมูลบัตรหรือบัญชีของคุณ</p>
             <p data-en="With PromptPay, your banking app shows the payee as Stripe Payments (Thailand) Ltd.">ถ้าสแกนพร้อมเพย์ แอปธนาคารจะแสดงชื่อผู้รับเป็น Stripe Payments (Thailand) Ltd.</p>
             <p data-en="Once you have paid, your session is confirmed and Stripe emails you a receipt.">เมื่อจ่ายแล้ว นัดของคุณยืนยันทันที และ Stripe จะส่งใบเสร็จไปทางอีเมล</p>
@@ -349,6 +354,10 @@
             <button class="quiet" type="button" id="keepBill" data-page="{{billPage}}" data-en="Copy the link to your bill">คัดลอกลิงก์บิลเก็บไว้</button>
             <p id="keepNote" role="status" data-en="The link opens your bill again at any time. Keep it to yourself.">ลิงก์นี้เปิดบิลได้อีกเมื่อต้องการ เก็บไว้เฉพาะตัว</p>
           </div>
+          <div class="chosen rest" id="rest" hidden>
+            <span data-en="Still to pay">ส่วนที่เหลือ</span> <b id="restSum"></b><small id="restDue"></small>
+            <a id="restPay" data-en="Pay the rest">จ่ายส่วนที่เหลือ</a>
+          </div>
           <section class="bill" aria-labelledby="billTitle">
             <h4 id="billTitle" data-en="Summary">สรุปการจอง</h4>
             <dl>
@@ -358,6 +367,8 @@
               <div><dt data-en="Paid by">ชำระโดย</dt>{{paidBy}}</div>
               <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
               <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
+              <div id="billPaid" hidden><dt data-en="Paid">จ่ายแล้ว</dt><dd></dd></div>
+              <div id="billOwed" hidden><dt data-en="To pay">คงเหลือ</dt><dd></dd></div>
             </dl>
             <p class="mail" id="mail" hidden><span data-en="A copy also goes by email to">สำเนาส่งไปทางอีเมลด้วยที่</span> <b id="mailTo"></b></p>
             <p id="billNote" data-en="{{billNote-en}}">{{billNote-th}}</p>

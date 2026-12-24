@@ -3,7 +3,7 @@
 `npm run check` lists what is still missing, in plain words. While `"live"` is false in `site.json`, the site is hidden from search engines and marked as a test.
 
 ## 1. Fill in the details
-1. Fill in `site.json`: address, contacts, place, changes, refunds, follow-up, open days and start times.
+1. Fill in `site.json`: address, contacts, place, changes, follow-up, open days and start times.
 2. Put the pictures and films in `media/` (see `media/README.md`).
 3. Choose the five emotions design: `"emotions"` 1 lanterns, 2 breath, 3 water.
 
@@ -38,9 +38,10 @@ Until this is done, clients can register but not pay. The account must be regist
 6. Under Settings, Business, Business details, fill in the public business name, support address, support email and privacy policy address. Receipts must show them, and are not emailed without them.
 7. Under Settings, Business, Customer emails, turn on both "Successful payments" and "Refunds", which are separate switches, and set the default language to Thai. Thai accounts must send receipts. Test payments send no emails by themselves; open the payment and choose "Send receipt" to see one.
 8. Under Settings, Business, Branding, open "Email receipts". Add `stripe-branding/logo.png` as the logo and `stripe-branding/icon.png` as the icon, with brand colour `#33142a` and accent colour `#dab56f`. The payment page takes its look from the same Branding settings.
-9. Fill in `"refunds"` in `site.json`, for example `[{ "daysBefore": 7, "percent": 100 }, { "daysBefore": 2, "percent": 50 }]`. It only sets the first amount shown to the coach, who can change it. The wording for clients goes in `session.changes`.
+9. `"deposit"` in `site.json` lets clients choose to pay part first: `{ "amount": 5000, "balanceHoursBefore": 24 }`. Set it to `null` to take only the full price. The deposit is not offered when the rest would already be due.
+10. The site emails clients who still owe the rest, three days and one day before it is due. Sending to clients needs Cloudflare's paid Workers plan and email sending set up for your domain. Without it, the coach copies the reminder at `/admin/` and sends it on LINE.
 
-How it works: the client chooses a time and fills in the form, and the site holds that time for 30 minutes or a little more. Stripe's page closes before the hold ends. Once the money arrives the appointment is confirmed and Stripe emails the receipt. If the client does not pay, the time opens again by itself. If money still arrives late, the client gets the same time when it is free, or chooses another without paying again. At `/admin/` the coach can move an appointment or return money. A PromptPay refund waits until the client answers Stripe's email with a bank account; a card refund goes back by itself. Stripe keeps its fee on a refunded payment, and a refund needs enough money in the Stripe balance.
+How it works: the client chooses a time and fills in the form, and the site holds that time for 30 minutes or a little more. Stripe's page closes before the hold ends. Once the money arrives the appointment is confirmed and Stripe emails the receipt. If the client does not pay, the time opens again by itself. If money still arrives late, the client gets the same time when it is free, or chooses another without paying again. A client who paid a deposit gets a private link that shows every bill and takes the rest. Nothing is charged by itself, and a booking with money still owed is never cancelled by itself. At `/admin/` the coach sees who owes what, and can move an appointment or return any amount. Refunds are the coach's decision each time. A PromptPay refund waits until the client answers Stripe's email with a bank account; a card refund goes back by itself. Stripe keeps its fee on a refunded payment, and a refund needs enough money in the Stripe balance.
 
 The site refuses a test key when `"live"` is true, and a live key when it is false. Before going live, repeat steps 2 to 5 in the real account.
 

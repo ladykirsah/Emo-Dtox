@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import Stripe from "stripe";
 import { openTimes } from "../worker/times.js";
+import { depositFor, dueAt, ledger, reminder, share } from "../worker/terms.js";
 import { outsideBusy, roomy } from "../worker/calendar.js";
 
 const site = JSON.parse(await readFile("site.json", "utf8"));
@@ -32,6 +33,30 @@ if (!existsSync("dist/index.html")) throw new Error("run npm run build first");
   assert.deepEqual(left("2026-12-25T06:00:00Z", "2026-12-25T06:01:00Z").includes("10:00"), false);
   assert.deepEqual(left("2026-12-24T17:00:00Z", "2026-12-25T17:00:00Z"), undefined, "an all-day event closes the day");
   assert.ok(roomy(rules) && !roomy({ ...rules, gap: 31 }));
+}
+
+// ---- The money rules on their own ----
+{
+  const deposit = { amount: 5000, balanceHoursBefore: 24 };
+  const row = { day: "2027-01-05", time: "10:00", total: 1590000, status: "confirmed", reminded: 0, created_at: "2026-12-24T00:00:00Z" };
+  const due = Date.parse("2027-01-04T10:00:00+07:00");
+  assert.equal(dueAt(row, deposit), due);
+  assert.equal(depositFor(row, deposit, due - 1), 500000);
+  assert.equal(depositFor(row, deposit, due), null, "too late for a deposit");
+  assert.equal(depositFor(row, null, due - 1), null);
+  const [first, second] = [{ id: "a", amount: 500000, method: "promptpay" }, { id: "b", amount: 1090000, method: "card" }];
+  assert.deepEqual([ledger(row, [first], [], deposit)].map(({ paid, left, owed, due }) => [paid, left, owed, due]), [[500000, 500000, 1090000, due]]);
+  const both = ledger(row, [first, second], [{ payment: "b", amount: 90000, state: "succeeded" }, { payment: "a", amount: 500000, state: "failed" }], deposit);
+  assert.deepEqual([both.owed, both.due, both.left], [0, null, 1500000]);
+  assert.deepEqual(share(both.payments, 1200000).map(({ id, amount }) => [id, amount]), [["b", 1000000], ["a", 200000]]);
+  assert.equal(ledger({ ...row, status: "cancelled" }, [first], [], deposit).owed, 0);
+  const owes = { owed: 1, due };
+  const hours = (n) => due - n * 3600e3;
+  assert.deepEqual([80, 70, 20, -1].map((n) => reminder(owes, row, hours(n))), [0, 1, 2, 2]);
+  assert.deepEqual([70, 20].map((n) => reminder(owes, { ...row, reminded: 1 }, hours(n))), [0, 2]);
+  assert.equal(reminder(owes, { ...row, reminded: 2 }, hours(1)), 0);
+  assert.equal(reminder(owes, row, due + 25 * 3600e3), 0, "the session has begun");
+  assert.equal(reminder({ owed: 0, due }, row, hours(1)), 0);
 }
 
 // ---- Pretend Google and pretend Cloudflare Access ----
@@ -101,7 +126,7 @@ const work = await mkdtemp(tmpdir() + "/gentle-aura-");
 const copy = work + "/site";
 for (const part of ["worker", "migrations", "dist", "wrangler.jsonc"]) await cp(part, `${copy}/${part}`, { recursive: true });
 await symlink(process.cwd() + "/node_modules", copy + "/node_modules");
-await writeFile(copy + "/site.json", JSON.stringify({ ...site, live: false, payment: byStripe ? "stripe" : "slip", refunds: [{ daysBefore: 7, percent: 100 }, { daysBefore: 1, percent: 50 }] }));
+await writeFile(copy + "/site.json", JSON.stringify({ ...site, live: false, payment: byStripe ? "stripe" : "slip", url: "https://aura.example", deposit: { amount: 5000, balanceHoursBefore: 24 } }));
 const { privateKey } = await generateKeyPair("RS256", { extractable: true });
 const vars = {
   GOOGLE_ACCOUNT: JSON.stringify({ client_email: "site@example.com", private_key: await exportPKCS8(privateKey) }),
@@ -193,7 +218,7 @@ try {
     assert.ok(data.id, "register: " + JSON.stringify(data));
     return [data, want];
   };
-  const pay = ({ id, key }) => ask("POST", `/api/bookings/${id}/pay`, { key });
+  const pay = ({ id, key }, plan = "full") => ask("POST", `/api/bookings/${id}/pay`, { key, body: { plan } });
   const lapse = ({ id }) => sql(`UPDATE bookings SET hold=1 WHERE id='${id}'`);
   // Someone who has a time and has paid for it, or sent a slip.
   const ready = async () => {
@@ -225,7 +250,7 @@ try {
       const state = async () => (await ask("GET", `/api/bookings/${a.id}/pay`, { key: a.key })).data.state;
       assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).data.error, "not-paid");
       assert.equal((await ask("PUT", `/api/bookings/${a.id}/slip`, { body: picture, key: a.key })).status, 405, "no slips when Stripe is used");
-      assert.equal((await ask("POST", `/api/bookings/${a.id}/pay`, { key: "wrong" })).status, 404);
+      assert.equal((await ask("POST", `/api/bookings/${a.id}/pay`, { key: "wrong", body: {} })).status, 404);
       assert.equal(await state(), "none");
       const [one, two] = await Promise.all([pay(a), pay(a)]);
       assert.match(one.data.url, /^https:\/\/checkout\.stripe\.com\//);
@@ -243,7 +268,7 @@ try {
       // The message from Stripe is late. The client's return is enough.
       const page = payOn(one.data.url);
       const back = (await ask("GET", `/api/bookings/${a.id}/pay`, { key: a.key })).data;
-      assert.deepEqual(back, { state: "paid", receipt: page.payment_intent.latest_charge.receipt_url, ...slot });
+      assert.deepEqual(back, { state: "paid", receipt: page.payment_intent.latest_charge.receipt_url, paid: site.price * 100, owed: 0, due: null, ...slot });
       assert.equal((await pay(a)).data.state, "paid", "paying again is not offered");
       assert.equal((await ask("POST", `/api/bookings/${a.id}/time`, { body: slot, key: a.key })).data.error, "already-booked");
       await until(() => eventOf(a.id), "no event was made");
@@ -262,16 +287,15 @@ try {
       assert.equal((await listed(b.id)).status, "started");
       assert.equal((await fromStripe("checkout.session.async_payment_succeeded", page)).status, 200);
       const row = await listed(b.id);
-      assert.deepEqual([row.status, row.amount, row.method], ["confirmed", site.price * 100, "card"]);
-      assert.ok(!("payment" in row));
+      assert.deepEqual([row.status, row.paid, row.payments[0].method], ["confirmed", site.price * 100, "card"]);
     });
     await step("the bill link shows the bill, with a new link from Stripe, and nothing else", async () => {
       const b = await ready();
       const bill = (key, id = b.id) => ask("GET", "/api/bills/" + id, { key });
       const { status, data } = await bill(b.bill);
       assert.equal(status, 200);
-      assert.deepEqual([data.status, data.day, data.time, data.amount, data.refunds], ["confirmed", b.day, b.time, site.price * 100, []]);
-      assert.match(data.receipt, /^https:\/\/pay\.stripe\.com\/receipts\/.+\?new=/);
+      assert.deepEqual([data.status, data.day, data.time, data.payments.length, data.payments[0].amount, data.owed, data.refunds], ["confirmed", b.day, b.time, 1, site.price * 100, 0, []]);
+      assert.match(data.payments[0].receipt, /^https:\/\/pay\.stripe\.com\/receipts\/.+\?new=/);
       assert.ok(!/person\d|0812|ทดสอบ/.test(JSON.stringify(data)), "no name or contact details");
       assert.equal((await bill("wrong")).status, 404);
       assert.equal((await bill(b.key)).status, 404);
@@ -279,8 +303,11 @@ try {
       assert.equal((await ask("PUT", `/api/bookings/${b.id}`, { body: person, key: b.bill })).status, 404, "it cannot change the booking");
       const [unpaid] = await enrol();
       assert.equal((await bill(unpaid.bill, unpaid.id)).status, 404);
-      assert.equal((await ask("GET", `/admin/api/bookings/${b.id}/receipt`)).status, 403);
-      assert.match((await ask("GET", `/admin/api/bookings/${b.id}/receipt`, staff)).headers.get("Location"), /\?new=/);
+      const { payments, link } = await listed(b.id);
+      assert.ok(link.endsWith(`/bill#${b.id}.${b.bill}`), "the coach can send the link again");
+      assert.equal((await ask("GET", `/admin/api/bookings/${b.id}/receipt?payment=${payments[0].id}`)).status, 403);
+      assert.equal((await ask("POST", `/api/bills/${b.id}/pay`, { key: b.bill })).data.error, "nothing-owed");
+      assert.match((await ask("GET", `/admin/api/bookings/${b.id}/receipt?payment=${payments[0].id}`, staff)).headers.get("Location"), /\?new=/);
       for (const path of ["/bill", "/en/bill"]) assert.equal((await ask("GET", path)).status, 200);
     });
     await step("a new email gets a new page, and a cancelled booking's page is closed", async () => {
@@ -291,7 +318,7 @@ try {
       assert.deepEqual([first.status, second.status, second.customer_email], ["expired", "open", "b@example.com"]);
       assert.equal((await ask("POST", `/admin/api/bookings/${b.id}`, { ...staff, body: { status: "cancelled" } })).status, 200);
       assert.equal(second.status, "expired");
-      assert.equal((await ask("POST", `/api/bookings/${b.id}/pay`, { key: b.key })).status, 409);
+      assert.equal((await pay(b)).status, 409);
     });
     await step("the time is held while the client pays, and free again if they do not", async () => {
       const [b, want] = await enrol();
@@ -370,18 +397,16 @@ try {
       const b = await ready();
       await until(() => eventOf(b.id), "no event was made");
       const row = await listed(b.id);
-      const away = (Date.parse(row.day) - Date.parse(new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10))) / 864e5;
-      assert.equal(row.suggested, away >= 7 ? row.amount : row.amount / 2, "the coach's own rules set the first amount shown");
       const refund = (body) => ask("POST", `/admin/api/bookings/${b.id}/refund`, { ...staff, body });
       const attempt = crypto.randomUUID();
-      assert.equal((await refund({ amount: row.amount + 1, attempt })).data.error, "amount");
+      assert.equal((await refund({ amount: row.paid + 1, attempt })).data.error, "amount");
       assert.equal((await refund({ amount: -5, attempt })).data.error, "amount");
-      assert.equal((await ask("POST", `/admin/api/bookings/${b.id}/refund`, { body: { amount: row.amount, attempt } })).status, 403, "only the coach can refund");
+      assert.equal((await ask("POST", `/admin/api/bookings/${b.id}/refund`, { body: { amount: row.paid, attempt } })).status, 403, "only the coach can refund");
       bank.short = true;
-      assert.equal((await refund({ amount: row.amount, attempt: crypto.randomUUID(), cancel: true })).data.error, "balance");
+      assert.equal((await refund({ amount: row.paid, attempt: crypto.randomUUID(), cancel: true })).data.error, "balance");
       assert.equal((await listed(b.id)).status, "confirmed", "a refused refund leaves the appointment alone");
       bank.short = false;
-      assert.deepEqual((await refund({ amount: row.amount, attempt, cancel: true })).data, { ok: true, state: "requires_action", calendar: true });
+      assert.deepEqual((await refund({ amount: row.paid, attempt, cancel: true })).data, { ok: true, states: ["requires_action"], calendar: true });
       assert.ok(!eventOf(b.id));
       const [made] = [...bank.refunds.values()];
       assert.equal(made.sent.instructions_email, row.email);
@@ -414,6 +439,64 @@ try {
       bank.refunds.set(outside.id, outside);
       await fromStripe("refund.created", outside);
       assert.equal((await listed(b.id)).left, site.price * 100 - 100000);
+    });
+    await step("a deposit holds the appointment, and the private link takes the rest", async () => {
+      const last = (await days()).at(-1);
+      const who = other();
+      const b = (await ask("POST", "/api/bookings", { body: { ...who, day: last.day, time: last.times[0] } })).data;
+      const full = pageOf((await pay(b)).data.url);
+      const first = (await pay(b, "deposit")).data.url;
+      assert.deepEqual([full.status, pageOf(first).amount_total], ["expired", 500000], "changing one's mind closes the other page");
+      const private_ = (method, part = "") => ask(method, `/api/bills/${b.id}${part}`, { key: b.bill });
+      assert.equal((await private_("POST", "/pay")).status, 404, "the link takes nothing before the deposit");
+      payOn(first);
+      const back = (await ask("GET", `/api/bookings/${b.id}/pay`, { key: b.key })).data;
+      const due = Date.parse(`${last.day}T${last.times[0]}:00+07:00`) - 24 * 3600e3;
+      assert.deepEqual([back.state, back.day, back.paid, back.owed, back.due], ["paid", last.day, 500000, 1090000, due]);
+      let row = await listed(b.id);
+      assert.deepEqual([row.status, row.paid, row.owed, row.due], ["confirmed", 500000, 1090000, due]);
+      const [one, two] = await Promise.all([private_("POST", "/pay"), private_("POST", "/pay")]);
+      assert.equal(one.data.url, two.data.url);
+      const page = pageOf(one.data.url);
+      assert.deepEqual([page.amount_total, page.sent.success_url], [1090000, base + "/bill?pay=done"]);
+      assert.ok(!JSON.stringify(page.sent).includes(b.bill), "Stripe never sees the key");
+      assert.equal((await private_("GET")).data.owed, 1090000, "opening the page is not paying");
+      payOn(one.data.url, "card");
+      const now = (await private_("GET")).data; // before Stripe's message
+      assert.deepEqual([now.owed, now.payments.map((p) => p.amount)], [0, [500000, 1090000]]);
+      assert.notEqual(now.payments[0].receipt, now.payments[1].receipt, "each payment has its own bill");
+      await fromStripe("checkout.session.completed", page);
+      row = await listed(b.id);
+      assert.deepEqual([row.paid, row.owed, row.payments.length], [1590000, 0, 2]);
+      assert.equal((await private_("POST", "/pay")).data.error, "nothing-owed");
+      // One refund over both payments: the rest first, then part of the deposit.
+      const before = bank.refunds.size;
+      const give = await ask("POST", `/admin/api/bookings/${b.id}/refund`, { ...staff, body: { amount: 1200000, attempt: crypto.randomUUID(), cancel: true } });
+      assert.deepEqual(give.data.states, ["pending", "requires_action"]);
+      assert.deepEqual([...bank.refunds.values()].slice(before).map((r) => [r.amount, r.payment_intent]), [[1090000, page.payment_intent.id], [110000, pageOf(first).payment_intent.id]]);
+      row = await listed(b.id);
+      assert.deepEqual([row.status, row.left, row.owed], ["cancelled", 390000, 0]);
+      assert.equal((await private_("GET")).data.refunds.length, 2);
+    });
+    await step("a cancelled booking takes no more money, and the due time follows a moved appointment", async () => {
+      const last = (await days()).at(-1);
+      const b = (await ask("POST", "/api/bookings", { body: { ...other(), day: last.day, time: last.times[0] } })).data;
+      payOn((await pay(b, "deposit")).data.url);
+      await ask("GET", `/api/bookings/${b.id}/pay`, { key: b.key });
+      const was = (await listed(b.id)).due;
+      const to = (await days()).at(-3);
+      await ask("POST", `/admin/api/bookings/${b.id}/time`, { ...staff, body: { day: to.day, time: to.times[0] } });
+      assert.ok((await listed(b.id)).due < was);
+      const open = pageOf((await ask("POST", `/api/bills/${b.id}/pay`, { key: b.bill })).data.url);
+      assert.equal((await ask("POST", `/admin/api/bookings/${b.id}`, { ...staff, body: { status: "cancelled" } })).status, 200);
+      assert.equal(open.status, "expired");
+      assert.equal((await ask("POST", `/api/bills/${b.id}/pay`, { key: b.bill })).data.error, "nothing-owed");
+    });
+    await step("no deposit when the session is too soon", async () => {
+      const [b] = await enrol();
+      sql(`UPDATE bookings SET day='${new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)}', time='23:59' WHERE id='${b.id}'`);
+      assert.equal((await pay(b, "deposit")).data.error, "no-deposit");
+      assert.equal(pageOf((await pay(b)).data.url).amount_total, site.price * 100);
     });
   } else await step("time, details, slip: saved, and in the calendar as not yet confirmed", async () => {
     [a, slot] = await enrol(person);

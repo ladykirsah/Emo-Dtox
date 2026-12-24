@@ -1,10 +1,12 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import site from "../site.json";
 import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js";
-import { byStripe, closePage, freshReceipt, giveBack, hear, leftOver, paymentPage, pendingRefund, readMessage, standing, suggested } from "./stripe.js";
+import { byStripe, catchUp, closePage, freshReceipt, giveBack, hear, moneyOf, paymentPage, readMessage, standing } from "./stripe.js";
+import { depositFor, ledger, pendingRefund, reminder, share } from "./terms.js";
 import { bangkokDay, openTimes } from "./times.js";
 
 const SLIP_LIMIT = 8 * 1024 * 1024;
+const REMIND_AT = "0 2 * * *"; // 09:00 in Bangkok, one of the two times in wrangler.jsonc
 const HOLD = 35 * 60e3; // how long a chosen time is kept for someone who has not paid; the site says 30 minutes
 
 class Refused extends Error {
@@ -46,11 +48,12 @@ function details(data) {
   return d;
 }
 
-// A client can only touch the booking whose key their browser was given. The key in a bill link only shows the bill.
+// A client can only touch the booking whose key their browser was given. The key in a private link shows
+// the bills and takes the rest of the price, and nothing else.
 async function own(request, env, id, lock = "key_hash") {
   const row = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first();
   const given = await hash(request.headers.get("X-Booking-Key") ?? "");
-  const same = row?.[lock] && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(row[lock]));
+  const same = row?.[lock] && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(lock === "key_hash" ? row[lock] : await hash(row[lock])));
   if (!same) throw new Refused(404, "not-found");
   return row;
 }
@@ -170,21 +173,41 @@ async function client(request, env, ctx, path) {
     await claim(
       env,
       { ...d, id },
-      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_hash, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
-        id, await hash(key), await hash(bill), d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
+      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+        id, await hash(key), bill, site.price * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
       ),
     );
     log("registered", { id });
     return json({ id, key, bill }, 201);
   }
 
-  // The private bill page. It shows no name or contact details, in case the link is passed on.
-  const [, billOf] = path.match(/^\/api\/bills\/([\w-]{36})$/) ?? [];
-  if (method === "GET" && billOf) {
-    const row = await own(request, env, billOf, "bill_hash");
+  // The client's private page. It shows no name or contact details, in case the link is passed on.
+  const [, billOf, payRest] = path.match(/^\/api\/bills\/([\w-]{36})(\/pay)?$/) ?? [];
+  if (billOf && method === (payRest ? "POST" : "GET")) {
+    const row = await own(request, env, billOf, "bill_key");
     if (!row.payment) throw new Refused(404, "not-found");
-    const refunds = (await refundsOf(env, row.id)).map(({ amount, state }) => ({ amount, state }));
-    return json({ status: row.status, day: row.day, time: row.time, amount: row.amount, refunds, receipt: await freshReceipt(env, row) });
+    let money = await moneyOf(env, row);
+    let state;
+    if (money.owed) {
+      ({ state } = await catchUp(env, row)); // the client may be here before Stripe's message
+      money = await moneyOf(env, row);
+    }
+    if (payRest) {
+      if (!money.owed) throw new Refused(409, "nothing-owed");
+      const { url, state } = await paymentPage(env, row, origin, money.owed, true);
+      return json({ state, url });
+    }
+    return json({
+      status: row.status,
+      day: row.day,
+      time: row.time,
+      total: row.total,
+      owed: money.owed,
+      due: money.due,
+      waiting: state === "waiting",
+      payments: await Promise.all(money.payments.map(async (p) => ({ amount: p.amount, receipt: await freshReceipt(env, p) }))),
+      refunds: money.refunds.map(({ amount, state }) => ({ amount, state })),
+    });
   }
 
   const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|pay|time))?$/) ?? [];
@@ -205,20 +228,24 @@ async function client(request, env, ctx, path) {
     if (method === "GET") answer = await standing(env, row);
     else if (method === "POST") {
       if (row.status === "cancelled") throw new Refused(409, "already-booked");
+      const { plan } = await body(request);
       // Never take money without a time. If the hold has run out, take the same time again or say it is gone,
       // but first ask Stripe, in case the money is already there.
       const late = row.status === "started" && !(row.day && row.hold >= Date.now());
       if (late) answer = await standing(env, row);
       if (!["paid", "waiting"].includes(answer?.state)) {
         if (late) await hold(env, row, ...(row.day ? [row.day, row.time] : (row.want?.split(" ") ?? [])));
-        answer = await paymentPage(env, row, origin);
+        const deposit = plan === "deposit" && depositFor(await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first(), site.deposit, Date.now());
+        if (plan === "deposit" && !deposit) throw new Refused(409, "no-deposit"); // too close to the session
+        answer = await paymentPage(env, row, origin, deposit || row.total);
       }
       // Keep the time a little longer than Stripe keeps the page open.
       if (answer.closes) await env.DB.prepare("UPDATE bookings SET hold=MAX(COALESCE(hold, 0), ?) WHERE id=? AND status='started'").bind(answer.closes + 2 * 60e3, id).run();
     } else throw new Refused(405, "method");
     if (answer.state !== "paid") return json({ state: answer.state, url: method === "POST" ? answer.url : undefined });
     const now = await secure(env, ctx, id, origin);
-    return json({ state: "paid", receipt: now.receipt, day: now.day, time: now.time });
+    const { payments, owed, due } = await moneyOf(env, now);
+    return json({ state: "paid", receipt: payments[0]?.receipt, paid: payments[0]?.amount, owed, due, day: now.day, time: now.time });
   }
 
   if (method === "PUT" && part === "slip" && !byStripe) {
@@ -256,6 +283,35 @@ async function setTime(env, row, day, time) {
   const status = row.status !== "paid" ? row.status : row.payment ? "confirmed" : "booked";
   const done = await claim(env, row, env.DB.prepare("UPDATE bookings SET day=?, time=?, status=?, hold=NULL, want=NULL, synced=NULL WHERE id=? AND status=? AND day IS ? AND time IS ?").bind(day, time, status, row.id, row.status, row.day, row.time));
   if (!done) throw new Refused(409, "changed"); // someone else changed this booking a moment ago
+}
+
+// The key sits after the #, which browsers never send to a server or pass on to another site.
+const linkTo = (row) => `/${row.lang === "en" ? "en/" : ""}bill#${row.id}.${row.bill_key}`;
+const bahtOf = (satang) => (satang / 100).toLocaleString("en-US");
+const dateOf = (ms, lang) => new Date(ms).toLocaleString(lang === "en" ? "en-GB" : "th-TH", { timeZone: "Asia/Bangkok", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+// PromptPay cannot be charged by itself later, so whoever paid a deposit is reminded by email to pay the rest.
+async function remind(env) {
+  if (!env.EMAIL || !env.NOTIFY_FROM || !site.url || !site.deposit) return;
+  const now = Date.now();
+  const { results } = await env.DB.prepare("SELECT * FROM bookings WHERE status='confirmed' AND payment IS NOT NULL AND day >= ?").bind(bangkokDay(now)).all();
+  for (const row of results) {
+    const money = await moneyOf(env, row);
+    const stage = reminder(money, row, now);
+    if (!stage) continue;
+    const link = site.url.replace(/\/$/, "") + linkTo(row);
+    const [subject, text] =
+      row.lang === "en"
+        ? ["Your Gentle Aura session: balance to pay", `Hello ${row.first},\n\nThe balance for your session is ${bahtOf(money.owed)} THB, to be paid by ${dateOf(money.due, "en")} (Bangkok time).\n\nPay or open your bill here:\n${link}\n\nThis link is yours alone. Please do not pass it on.\nIf you have already paid, you can ignore this email.\n\nGentle Aura`]
+        : ["เซสชัน Gentle Aura ของคุณ: ชำระส่วนที่เหลือ", `สวัสดีคุณ${row.first}\n\nส่วนที่เหลือของเซสชันคือ ${bahtOf(money.owed)} บาท กรุณาชำระภายใน${dateOf(money.due, "th")}\n\nชำระเงินหรือเปิดบิลได้ที่\n${link}\n\nลิงก์นี้เป็นของคุณคนเดียว อย่าส่งต่อ\nถ้าชำระแล้ว ไม่ต้องทำอะไรเพิ่ม\n\nGentle Aura`];
+    try {
+      await env.EMAIL.send({ from: env.NOTIFY_FROM, to: row.email, subject, text });
+      await env.DB.prepare("UPDATE bookings SET reminded=? WHERE id=?").bind(stage, row.id).run();
+      log("reminded", { id: row.id, stage });
+    } catch (error) {
+      console.error(JSON.stringify({ message: "reminder not sent", id: row.id, error: error.code ?? String(error) }));
+    }
+  }
 }
 
 // Notes to the coach hold no name or contact details; those stay behind the sign-in.
@@ -297,22 +353,22 @@ async function staff(request, env) {
   }
 }
 
-const refundsOf = async (env, id) => (await env.DB.prepare("SELECT id, amount, state, reason, answer_by, created_at FROM refunds WHERE booking=? ORDER BY created_at").bind(id).all()).results;
-
 async function admin(request, env, path) {
   const { method } = request;
+  const { origin, searchParams } = new URL(request.url);
   if (method === "GET" && path === "/admin/api/bookings") {
     const { results } = await env.DB.prepare(
-      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, payment, amount, method, receipt, day, time, hold, want, created_at, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
+      "SELECT id, status, first, last, phone, email, message, lang, slip IS NOT NULL AS slip, total, bill_key, day, time, hold, want, created_at, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
     ).all();
-    const refunds = Map.groupBy((await env.DB.prepare("SELECT id, booking, amount, state, reason, answer_by, created_at FROM refunds ORDER BY created_at").all()).results, (r) => r.booking);
-    const bookings = results.map(({ payment, hold: until, want, ...b }) => {
-      const mine = refunds.get(b.id) ?? [];
-      const left = leftOver({ ...b, payment }, mine);
-      const fair = suggested({ ...b, payment }, site.refunds, Date.now());
+    const [payments, refunds] = (await env.DB.batch(["payments", "refunds"].map((what) => env.DB.prepare(`SELECT * FROM ${what} ORDER BY created_at`)))).map((r) => Map.groupBy(r.results, (x) => x.booking));
+    const bookings = results.map(({ hold: until, want, bill_key, ...b }) => {
+      const back = refunds.get(b.id) ?? [];
+      const { paid, left, owed, due, payments: each } = ledger(b, payments.get(b.id) ?? [], back, site.deposit);
       // An unpaid booking has no appointment, only the time the client wants and perhaps still holds.
       if (b.status === "started") Object.assign(b, { wants: b.day ? { day: b.day, time: b.time } : want && { day: want.split(" ")[0], time: want.split(" ")[1] }, held: !!b.day && until >= Date.now(), day: null, time: null });
-      return { ...b, stripe: !!payment, refunds: mine.map(({ booking, ...r }) => r), left, suggested: fair === null ? null : Math.min(fair, left) };
+      // The coach can send the private link again, for the bills or to pay the rest.
+      const link = paid ? `${origin}${linkTo({ ...b, bill_key })}` : null;
+      return { ...b, paid, left, owed, due, link, payments: each.map(({ id, amount, method }) => ({ id, amount, method })), refunds: back.map(({ amount, state, reason, answer_by }) => ({ amount, state, reason, answer_by })) };
     });
     return json({ bookings, calendar: site.booking.googleCalendar && connected(env), payment: site.payment });
   }
@@ -325,7 +381,8 @@ async function admin(request, env, path) {
     return new Response(slip.body, { headers: { "Content-Type": slip.httpMetadata.contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   }
   if (method === "GET" && part === "receipt") {
-    const to = row.payment && (await freshReceipt(env, row));
+    const payment = (await moneyOf(env, row)).payments.find((p) => p.id === searchParams.get("payment"));
+    const to = payment && (await freshReceipt(env, payment));
     if (!to) throw new Refused(404, "not-found");
     return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
   }
@@ -333,10 +390,10 @@ async function admin(request, env, path) {
     const { status } = await body(request);
     const allowed = { confirmed: ["booked"], cancelled: ["started", "paid", "booked", "confirmed"] };
     if (!allowed[status]?.includes(row.status)) throw new Refused(409, "status");
-    if (status === "cancelled" && row.session && !(await closePage(env, row)) && !row.payment) throw new Refused(409, "just-paid");
+    if (status === "cancelled" && !(await closePage(env, row))) throw new Refused(409, "just-paid");
     await env.DB.prepare("UPDATE bookings SET status=? WHERE id=?").bind(status, id).run();
     log("status changed", { id, status });
-    return json({ ok: true, calendar: await sync(env, id, new URL(request.url).origin) });
+    return json({ ok: true, calendar: await sync(env, id, origin) });
   }
   if (method === "POST" && part === "time") {
     if (!["paid", "booked", "confirmed"].includes(row.status)) throw new Refused(409, "status");
@@ -344,30 +401,32 @@ async function admin(request, env, path) {
     if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
     await setTime(env, row, day, time);
     log("time changed", { id });
-    return json({ ok: true, calendar: await sync(env, id, new URL(request.url).origin) });
+    return json({ ok: true, calendar: await sync(env, id, origin) });
   }
   if (method === "POST" && part === "refund") {
     const { amount, attempt, cancel } = await body(request);
-    if (!Number.isInteger(amount) || amount < 100 || amount > leftOver(row, await refundsOf(env, id))) throw new Refused(400, "amount");
+    if (cancel === true && !(await closePage(env, row))) throw new Refused(409, "just-paid");
+    const { left, payments } = await moneyOf(env, row);
+    if (!Number.isInteger(amount) || amount < 100 || amount > left) throw new Refused(400, "amount");
     if (typeof attempt !== "string" || !/^[\w-]{36}$/.test(attempt)) throw new Refused(400, "attempt");
-    let refund;
+    let states;
     try {
-      refund = await giveBack(env, row, amount, attempt);
+      states = await giveBack(env, row, share(payments, amount), attempt);
     } catch (error) {
       console.error(JSON.stringify({ message: "refund refused", id, error: error.code ?? String(error) }));
-      throw new Refused(502, error.code === "balance_insufficient" ? "balance" : "stripe");
+      throw new Refused(502, error.part ? "part" : error.code === "balance_insufficient" ? "balance" : "stripe");
     }
     log("refund asked", { id });
     let calendar = true;
     if (cancel === true && row.status !== "cancelled") {
       await env.DB.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").bind(id).run();
-      calendar = await sync(env, id, new URL(request.url).origin);
+      calendar = await sync(env, id, origin);
     }
-    return json({ ok: true, state: refund.status, calendar });
+    return json({ ok: true, states, calendar });
   }
   if (method === "DELETE" && !part) {
-    if (pendingRefund(await refundsOf(env, id))) throw new Refused(409, "refunding");
-    if (row.session && !(await closePage(env, row)) && !row.payment) throw new Refused(409, "just-paid");
+    if (pendingRefund((await moneyOf(env, row)).refunds)) throw new Refused(409, "refunding");
+    if (!(await closePage(env, row))) throw new Refused(409, "just-paid");
     // The calendar event goes first, so a client's name is never left behind there.
     if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
     await erase(env, [row]);
@@ -380,7 +439,7 @@ async function admin(request, env, path) {
 async function erase(env, rows) {
   const slips = rows.map((r) => r.slip).filter(Boolean);
   if (slips.length) await env.SLIPS.delete(slips);
-  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
+  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "payments WHERE booking=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
 }
 
 export default {
@@ -404,7 +463,8 @@ export default {
 
   // Every night: retry calendar changes that failed, then forget what is no longer needed.
   // The privacy policy quotes the same number of days.
-  async scheduled(_event, env) {
+  async scheduled(event, env) {
+    if (event.cron === REMIND_AT) return remind(env);
     const now = Date.now();
     const late = await env.DB.prepare("SELECT id FROM bookings WHERE day >= ? AND status <> 'started' AND synced IS NOT status LIMIT 50").bind(bangkokDay(now)).all();
     for (const { id } of late.results) await sync(env, id, site.url ?? "");

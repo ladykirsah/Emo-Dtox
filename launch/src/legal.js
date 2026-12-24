@@ -9,7 +9,8 @@ export function legal(site) {
   const both = (value, th, en) => ({ th: value?.th ?? `[[รอยืนยัน: ${th}]]`, en: value?.en ?? `[[To be confirmed: ${en}]]` });
   const at = reach ? { th: reach, en: reach } : both(null, "ช่องทางติดต่อ", "contact details");
   const address = both(contact.address && (contact.address.th ? contact.address : { th: contact.address, en: contact.address }), "ที่อยู่ติดต่อ", "contact address");
-  const changes = both(session.changes, "กติกาเลื่อนนัด ยกเลิก มาสาย และคืนเงิน", "rules for rescheduling, cancelling, arriving late and refunds");
+  const changes = both(session.changes, "กติกาเลื่อนนัด ยกเลิก และมาสาย", "rules for rescheduling, cancelling and arriving late");
+  const deposit = byStripe && site.deposit && { now: site.deposit.amount.toLocaleString("en-US"), later: (price - site.deposit.amount).toLocaleString("en-US"), hours: site.deposit.balanceHoursBefore };
   const place = both(session.place, "สถานที่ หรือช่องทางออนไลน์", "where we meet, or how to join online");
 
   return {
@@ -50,9 +51,10 @@ export function legal(site) {
         parts: [
           ["บริการ", ["เซสชันโค้ชส่วนตัว 1:1 ประมาณ 3 ชั่วโมง กับโค้ชแก้ว", `สถานที่: ${place.th}`]],
           ["ไม่ใช่การรักษา", ["การโค้ชไม่ใช่จิตบำบัดหรือการรักษาโรค และไม่ทดแทนแพทย์หรือจิตแพทย์", "เราไม่รับประกันผล ความรู้สึกและผลของแต่ละคนไม่เหมือนกัน", "หากกำลังรักษาหรือทานยาอยู่ กรุณาปรึกษาแพทย์ก่อนจอง และอย่าหยุดยาเอง", "หากคิดทำร้ายตัวเอง โทรสายด่วนสุขภาพจิต 1323 ได้ตลอด 24 ชั่วโมง"]],
-          ["ราคาและการชำระเงิน", [`${baht} บาทต่อคน ต่อเซสชัน`, pay("ชำระด้วยพร้อมเพย์หรือบัตร ผ่านหน้าชำระเงินของ Stripe", "ชำระผ่าน QR พร้อมเพย์ แล้วส่งรูปสลิปบนเว็บไซต์")]],
+          ["ราคาและการชำระเงิน", [`${baht} บาทต่อคน ต่อเซสชัน`, pay("ชำระด้วยพร้อมเพย์หรือบัตร ผ่านหน้าชำระเงินของ Stripe", "ชำระผ่าน QR พร้อมเพย์ แล้วส่งรูปสลิปบนเว็บไซต์"), ...(deposit ? [`เลือกจ่ายเต็มจำนวน หรือจ่ายมัดจำ ${deposit.now} บาทก่อน แล้วจ่ายอีก ${deposit.later} บาท ก่อนเวลานัดอย่างน้อย ${deposit.hours} ชั่วโมง ผ่านลิงก์ส่วนตัวของคุณ`, "[[รอยืนยัน: จะทำอย่างไรถ้าไม่ได้จ่ายส่วนที่เหลือตามกำหนด]]"] : [])]],
           ["การยืนยันนัด", [pay("เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงิน นัดจะสมบูรณ์เมื่อชำระเงินสำเร็จ", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงิน เมื่อส่งสลิปแล้วเวลานั้นเป็นของคุณ นัดจะสมบูรณ์เมื่อโค้ชตรวจการชำระเงินและยืนยันกับคุณทางโทรศัพท์หรืออีเมล"), "ถ้าเงินเข้าหลังจากนั้นและเวลานั้นมีคนจองไปแล้ว คุณเลือกเวลาใหม่ได้โดยไม่ต้องจ่ายเพิ่ม"]],
-          ["เลื่อน ยกเลิก และคืนเงิน", [changes.th, ...pay(["เงินคืนทำผ่าน Stripe กลับไปทางเดิมที่คุณจ่าย ถ้าจ่ายด้วยพร้อมเพย์ Stripe จะส่งอีเมลขอบัญชีธนาคารของคุณก่อนโอนคืน"], [])]],
+          ["เลื่อนและยกเลิกนัด", [changes.th]],
+          ["การขอคืนเงิน", [`โค้ชพิจารณาคำขอคืนเงินเป็นรายกรณี ขอได้โดยติดต่อ ${at.th} พร้อมแจ้งเลขที่การจอง`, "เงื่อนไขนี้ไม่ตัดสิทธิที่คุณมีตามกฎหมายคุ้มครองผู้บริโภค", "[[รอนักกฎหมายไทยตรวจถ้อยคำเรื่องมัดจำและการคืนเงิน]]", ...pay(["เงินคืนทำผ่าน Stripe กลับไปทางเดิมที่คุณจ่าย ถ้าจ่ายด้วยพร้อมเพย์ Stripe จะส่งอีเมลขอบัญชีธนาคารของคุณก่อนโอนคืน"], [])]],
           ["ระหว่างเซสชัน", ["คุณเลือกได้ว่าจะเล่ามากแค่ไหน หยุดพักหรือหยุดเซสชันได้ทุกเมื่อ"]],
           ["ติดต่อ", [at.th]],
         ],
@@ -63,9 +65,10 @@ export function legal(site) {
         parts: [
           ["The service", ["A private one-to-one coaching session of about 3 hours with Kaew", `Place: ${place.en}`]],
           ["Not treatment", ["Coaching is not psychotherapy or medical treatment and does not replace a doctor or psychiatrist.", "We do not guarantee results. Everyone's experience is different.", "If you are being treated or taking medication, ask your doctor before booking and do not stop medication on your own.", "If you are thinking of harming yourself in Thailand, call the Mental Health Hotline on 1323, any time."]],
-          ["Price and payment", [`${baht} THB per person, per session`, pay("Pay by PromptPay or card on Stripe's payment page.", "Pay by PromptPay QR code, then send your slip on this website.")]],
+          ["Price and payment", [`${baht} THB per person, per session`, pay("Pay by PromptPay or card on Stripe's payment page.", "Pay by PromptPay QR code, then send your slip on this website."), ...(deposit ? [`You can pay in full, or pay a ${deposit.now} THB deposit first and the other ${deposit.later} THB at least ${deposit.hours} hours before the session, through your private link.`, "[[To be confirmed: what happens if the rest is not paid in time]]"] : [])]],
           ["Confirmation", [pay("We hold the time you choose for 30 minutes while you pay. The booking is final once your payment has gone through.", "We hold the time you choose for 30 minutes while you pay. Once you send your slip, the time is yours. The booking is final once the coach has checked your payment and confirmed by phone or email."), "If your payment arrives later than that and someone else has taken the time, you can choose another at no extra cost."]],
-          ["Changes, cancellations and refunds", [changes.en, ...pay(["Refunds go through Stripe, back the way you paid. If you paid by PromptPay, Stripe first emails you to ask for your bank account."], [])]],
+          ["Changes and cancellations", [changes.en]],
+          ["Asking for a refund", [`The coach decides each refund request case by case. To ask, contact ${at.en} and give your booking number.`, "This does not take away any rights you have under consumer protection law.", "[[A Thai lawyer still has to check the wording on deposits and refunds]]", ...pay(["Refunds go through Stripe, back the way you paid. If you paid by PromptPay, Stripe first emails you to ask for your bank account."], [])]],
           ["During the session", ["You choose how much to share, and can pause or stop at any time."]],
           ["Contact", [at.en]],
         ],

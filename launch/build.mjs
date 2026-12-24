@@ -30,19 +30,19 @@ const chats = ["review-1", "review-2", "review-3"].filter((n) => file(n));
 const pair = (v) => v?.th && v?.en;
 const byStripe = site.payment === "stripe";
 if (!byStripe && site.payment !== "slip") throw new Error('payment: must be "stripe" or "slip"');
-if (site.refunds && !site.refunds.every((r) => r.daysBefore >= 0 && r.percent >= 0 && r.percent <= 100)) throw new Error("refunds: each rule needs daysBefore, and percent from 0 to 100");
+if (site.deposit && !(site.deposit.amount > 0 && site.deposit.amount < site.price && site.deposit.balanceHoursBefore >= 0)) throw new Error("deposit: needs an amount below the price, and balanceHoursBefore");
 const needs = [
   [site.url?.startsWith("https://"), "url: the site's address, such as https://example.com"],
   [contact.line, "contact.line: the LINE OA ID, which the choose-a-time step sends people to"],
   [contact.address, "contact.address: an address for the privacy policy"],
   ...(byStripe
-    ? [[site.refunds, 'refunds: what the coach gives back, such as [{ "daysBefore": 7, "percent": 100 }, { "daysBefore": 2, "percent": 50 }]. It must match session.changes']]
+    ? []
     : [
         [site.payee, "payee: the account name behind the QR code"],
         [file("qr"), "media/qr: the PromptPay QR picture"],
       ]),
   [pair(session.place), "session.place: where sessions happen, in th and en"],
-  [pair(session.changes), "session.changes: rescheduling and refund rules, in th and en"],
+  [pair(session.changes), "session.changes: rescheduling rules, in th and en. Refunds are decided case by case and are in the terms"],
   [pair(session.followUp), "session.followUp: what happens after a session, in th and en"],
   [pair(coach.story), "coach.story: the coach's own words, in th and en"],
   ...coach.certificates.map((c) => [c.title && c.by && c.year && file(c.picture), `coach.certificates: "${c.short ?? c.title}" needs its title, by, year and picture, or take it out`]),
@@ -70,7 +70,10 @@ if (process.argv.includes("--check")) process.exit(0);
 // ---- Small helpers ----
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const bi = (tag, th, en, attrs = "") => `<${tag}${attrs && " " + attrs} data-en="${esc(en)}">${esc(th)}</${tag}>`;
-const price = { th: site.price.toLocaleString("en-US") + " บาท", en: site.price.toLocaleString("en-US") + " THB" };
+const money = (baht) => ({ th: baht.toLocaleString("en-US") + " บาท", en: baht.toLocaleString("en-US") + " THB" });
+const price = money(site.price);
+const deposit = byStripe ? site.deposit : null; // a slip is for the whole price
+const rest = deposit && money(site.price - deposit.amount);
 const files = new Map(); // path in the site -> content
 const stamp = (name, content) => {
   const path = name.replace(/(\.\w+)$/, `-${createHash("sha256").update(content).digest("hex").slice(0, 8)}$1`);
@@ -219,7 +222,7 @@ const values = (lang, root) => ({
         : tbc("p", "ข้อความของลูกค้าจะแสดงตรงนี้ เมื่อลูกค้าแต่ละคนอนุญาตแล้ว", "Client messages will appear here once each client has agreed.") + "</section>"),
   terms:
     row("สถานที่", "Place", session.place, "รอยืนยัน: พบกันที่ไหน หรือทำออนไลน์ได้ไหม", "To be confirmed: where we meet, or whether it can be online") +
-    row("เลื่อนหรือยกเลิก", "Changes", session.changes, "รอยืนยัน: เงื่อนไขการเลื่อนนัดและคืนเงิน", "To be confirmed: rescheduling and refund terms") +
+    row("เลื่อนหรือยกเลิก", "Changes", session.changes, "รอยืนยัน: เงื่อนไขการเลื่อนนัด", "To be confirmed: rescheduling terms") +
     row("หลังเซสชัน", "Follow-up", session.followUp, "รอยืนยัน: มีการติดตามผลหรือไม่ และทางช่องทางไหน", "To be confirmed: whether there is a follow-up, and how"),
   contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
   contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),
@@ -233,6 +236,9 @@ const values = (lang, root) => ({
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
   paidBy: byStripe ? bi("dd", "Stripe", "Stripe") : bi("dd", "QR พร้อมเพย์", "PromptPay QR"),
   billPage: demo ? "bill.html" : "bill",
+  depositLine: deposit
+    ? bi("p", `จ่ายเต็มจำนวน หรือมัดจำ ${money(deposit.amount).th} แล้วจ่ายอีก ${rest.th} ก่อนนัด ${deposit.balanceHoursBefore} ชั่วโมง`, `Pay in full, or a ${money(deposit.amount).en} deposit and the other ${rest.en} at least ${deposit.balanceHoursBefore} hours before`, 'class="split"')
+    : "",
   "billNote-th": byStripe ? "หน้านี้เป็นสรุปการจอง บิลตัวจริงจาก Stripe เปิดได้จากปุ่มด้านบน ไม่ใช่ใบกำกับภาษี" : "หน้านี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี",
   "billNote-en": byStripe ? "This is a summary of your booking. The bill itself comes from Stripe and opens with the button above. It is not a tax invoice." : "This is a summary of your booking, not a receipt or tax invoice.",
   howToBook: byStripe ? bi("dd", "เลือกวันเวลา กรอกข้อมูล แล้วชำระเงิน นัดยืนยันทันที", "Choose a time, fill in your details, then pay. Your session is confirmed at once") : bi("dd", "เลือกวันเวลา กรอกข้อมูล ชำระเงินผ่าน QR แล้วรอการยืนยัน", "Choose a time, fill in your details, pay by QR code, then wait for us to confirm"),
@@ -244,6 +250,8 @@ const values = (lang, root) => ({
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
   saveQr: qr ? bi("a", "บันทึกรูป QR", "Save the QR picture", `class="save" href="${root}${qr.plain[0][0]}" download="gentle-aura-qr.png"`) : "",
   price: price[lang],
+  deposit: deposit ? money(deposit.amount)[lang] : "",
+  planData: deposit ? ` data-deposit="${deposit.amount * 100}" data-hours="${deposit.balanceHoursBefore}" data-price="${site.price * 100}"` : "",
   "price-th": price.th,
   "price-en": price.en,
   scripts: `<script src="${root}${js}"></script>`,
@@ -366,23 +374,36 @@ if (byStripe) {
     const [th, en] = [(s) => (lang === "th" ? s : ""), (s) => (lang === "en" ? s : "")];
     paper(
       "bill",
-      th("บิลของคุณ") + en("Your bill"),
-      `<h1>${th("บิลของคุณ")}${en("Your bill")}</h1>\n<p id="billSay" role="status">${th("กำลังเปิดบิล")}${en("Opening your bill")}</p>\n<section class="bill" id="billBox" hidden><dl id="billRows"></dl><a class="btn small" id="billOpen" target="_blank" rel="noopener">${th("เปิดบิลจาก Stripe")}${en("Open the bill from Stripe")}</a></section>`,
+      th("การจองและบิลของคุณ") + en("Your booking and bills"),
+      `<h1>${th("การจองและบิลของคุณ")}${en("Your booking and bills")}</h1>
+<p id="billSay" role="status">${th("กำลังเปิดบิล")}${en("Opening your bills")}</p>
+<section class="bill" id="billBox" hidden>
+  <dl id="billRows"></dl>
+  <ul class="paid" id="billList"></ul>
+  <div class="chosen" id="billRest" hidden><span>${th("ส่วนที่เหลือ")}${en("Still to pay")}</span> <b id="billOwes"></b><small id="billDue"></small><button class="btn" id="billPay" type="button">${th("จ่ายส่วนที่เหลือ")}${en("Pay the rest")}</button></div>
+</section>`,
       `<script src="${base}${billJs}"></script>`,
     );
     // The preview has no Stripe, so it opens a sample.
     if (demo) {
-      const rows = [
-        [th("เลขที่การจอง") + en("Booking no."), "GA-DEMO"],
-        [th("ชำระด้วย") + en("Paid with"), th("พร้อมเพย์") + en("PromptPay")],
-        [th("เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง") + en("Private session with Coach Kaew, about 3 hours"), price[lang]],
-        [th("ยอดที่ชำระแล้ว") + en("Amount paid"), price[lang]],
-      ];
-      paper(
-        "bill-sample",
-        th("ตัวอย่างบิล") + en("Sample bill"),
-        `<p class="draft">${th("ตัวอย่างเท่านั้น หน้าจริงเป็นของ Stripe แสดงโลโก้และสีของ Gentle Aura และมีปุ่มดาวน์โหลด PDF")}${en("A sample only. The real page is Stripe's, with Gentle Aura's logo and colours, and a button to download a PDF.")}</p>\n<section class="bill stripe-sample"><div><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 36c-10 0-15-6-16-16 6 0 10 2 12 6M24 36c10 0 15-6 16-16-6 0-10 2-12 6M24 36c-9 3-16 1-21-6 3-2 5-2 7-2M24 36c9 3 16 1 21-6-3-2-5-2-7-2"/><path fill="#33142a" d="M24 8c6 6 8 14 0 28-8-14-6-22 0-28z"/></svg><p>${th("ใบเสร็จจาก Gentle Aura")}${en("Receipt from Gentle Aura")}</p></div><dl>${rows.map(([k, v], i) => `<div${i === 3 ? ' class="total"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>`,
-      );
+      const sample = (name, what, sum) => {
+        const rows = [
+          [th("เลขที่การจอง") + en("Booking no."), "GA-DEMO"],
+          [th("ชำระด้วย") + en("Paid with"), th("พร้อมเพย์") + en("PromptPay")],
+          [th(`Gentle Aura ${what[0]}เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง`) + en(`Gentle Aura: ${what[1]}private session with Coach Kaew, about 3 hours`), sum[lang]],
+          [th("ยอดที่ชำระแล้ว") + en("Amount paid"), sum[lang]],
+        ];
+        paper(
+          name,
+          th("ตัวอย่างบิล") + en("Sample bill"),
+          `<p class="draft">${th("ตัวอย่างเท่านั้น หน้าจริงเป็นของ Stripe แสดงโลโก้และสีของ Gentle Aura และมีปุ่มดาวน์โหลด PDF")}${en("A sample only. The real page is Stripe's, with Gentle Aura's logo and colours, and a button to download a PDF.")}</p>\n<section class="bill stripe-sample"><div><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 36c-10 0-15-6-16-16 6 0 10 2 12 6M24 36c10 0 15-6 16-16-6 0-10 2-12 6M24 36c-9 3-16 1-21-6 3-2 5-2 7-2M24 36c9 3 16 1 21-6-3-2-5-2-7-2"/><path fill="#33142a" d="M24 8c6 6 8 14 0 28-8-14-6-22 0-28z"/></svg><p>${th("ใบเสร็จจาก Gentle Aura")}${en("Receipt from Gentle Aura")}</p></div><dl>${rows.map(([k, v], i) => `<div${i === 3 ? ' class="total"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>`,
+        );
+      };
+      sample("bill-sample", ["", "your "], price);
+      if (deposit) {
+        sample("bill-sample-deposit", ["มัดจำ", "deposit for your "], money(deposit.amount));
+        sample("bill-sample-balance", ["ส่วนที่เหลือของ", "balance for your "], money(site.price - deposit.amount));
+      }
     }
   }
 }

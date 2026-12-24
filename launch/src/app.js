@@ -116,6 +116,7 @@
       "เราได้รับสลิปของคุณแล้ว แต่เวลาที่เลือกไว้มีคนจองไปแล้ว เลือกเวลาใหม่ได้เลย ไม่ต้องจ่ายเพิ่ม",
       "We have your slip, but someone else took your time. Please choose another. There is nothing more to pay.",
     ],
+    "no-deposit": ["นัดนี้ใกล้เกินกว่าจะจ่ายมัดจำก่อน เลือกจ่ายเต็มจำนวน หรือเปลี่ยนเวลา", "This session is too soon for a deposit. Pay in full, or change the time."],
     changed: ["การจองนี้เพิ่งมีการเปลี่ยนแปลง กดอีกครั้ง", "This booking has just changed. Please press again."],
     calendar: ["ตอนนี้ดูเวลาว่างไม่ได้ อีกสักครู่กดอีกครั้ง", "We cannot see the free times right now. Press again in a moment."],
     "slip-type": ["ไฟล์นี้เปิดไม่ได้ ใช้รูป JPG, PNG, WebP หรือ HEIC", "We cannot open that file. Use a JPG, PNG, WebP or HEIC picture."],
@@ -169,6 +170,7 @@
       if (!quietly) setTimeout(() => celebrate($("stepRail")), 650);
     }
     if (to === 0) lookUp();
+    if (to === 2) offerPlans();
     if (to === 1 || to === 2) for (const el of document.querySelectorAll(".chosen b")) el.textContent = moment();
     if (quietly) return;
     panes[to].querySelector("h3").focus({ preventScroll: true });
@@ -221,7 +223,7 @@
   };
   $("f2").onsubmit = (e) => {
     e.preventDefault();
-    if (!$("slip")) return run(e.target, "f2-e", async () => settle(await api.pay(ticket)));
+    if (!$("slip")) return run(e.target, "f2-e", async () => settle(await api.pay(ticket, plan())));
     const [file] = $("slip").files;
     if (!file) {
       $("f2-e").textContent = say("แนบรูปสลิปโอนเงินก่อน", "Add your payment slip first");
@@ -236,13 +238,31 @@
   };
 
   // Stripe's own page takes the payment, then sends the client back here.
-  function settle({ state, url, receipt, day, time }) {
+  function settle({ state, url, receipt, paid, owed, due, day, time }) {
     if (state === "paid") {
-      keep({ paid: true, receipt, day, time });
+      keep({ paid: true, receipt, sum: paid, owed, due, day, time });
       finish();
     } else if (url) location.assign(url);
     else throw new Error(state === "waiting" ? "waiting" : "unpaid");
   }
+
+  // The whole price, or a deposit while there is still time to pay the rest. The server checks this again.
+  const baht = (satang) => (satang / 100).toLocaleString("en-US") + say(" บาท", " THB");
+  const clock = (ms) => {
+    const at = new Date(ms + 7 * 3600e3).toISOString();
+    return dayName(at.slice(0, 10), "long") + say(" เวลา ", " at ") + at.slice(11, 16);
+  };
+  const plan = () => document.querySelector("[name=plan]:checked")?.value;
+  function offerPlans() {
+    if (!$("plan")) return;
+    const { deposit, hours, price } = $("plan").dataset;
+    const due = Date.parse(`${ticket.day}T${ticket.time}:00+07:00`) - hours * 3600e3;
+    const offered = deposit && due > Date.now();
+    $("planDeposit").hidden = !offered;
+    if (offered) $("planRest").textContent = say(`อีก ${baht(price - deposit)} จ่ายภายใน${clock(due)}`, `Then ${baht(price - deposit)} by ${clock(due)}`);
+    document.querySelector(`[name=plan][value=${offered && ticket.plan === "deposit" ? "deposit" : "full"}]`).checked = true;
+  }
+  $("plan")?.addEventListener("change", () => keep({ plan: plan() }));
 
   // The money can arrive after the held time has gone to someone else. Then only the time is chosen again.
   const finish = () => go(ticket.day ? 3 : 0);
@@ -312,20 +332,32 @@
   };
   function drawDone() {
     $("doneTitle").textContent = moment();
-    const { paid, receipt } = ticket;
+    const { paid, receipt, owed } = ticket;
     $("doneText").textContent = paid
-      ? say("ชำระเงินเรียบร้อย นัดของคุณยืนยันแล้ว", "Your payment is complete and your session is confirmed.")
+      ? owed
+        ? say("ได้รับมัดจำแล้ว นัดของคุณยืนยันแล้ว", "We have your deposit and your session is confirmed.")
+        : say("ชำระเงินเรียบร้อย นัดของคุณยืนยันแล้ว", "Your payment is complete and your session is confirmed.")
       : say(
           "เรากันเวลานี้ไว้ให้คุณแล้ว เมื่อตรวจสอบการชำระเงินเสร็จ เราจะยืนยันนัดกับคุณทางเบอร์มือถือหรืออีเมล",
           "This time is held for you. Once your payment is checked, we will confirm by phone or email.",
         );
     $("billNo").textContent = "GA-" + ticket.id.slice(0, 8).toUpperCase();
     $("billName").textContent = ticket.name ?? "";
-    $("billState").textContent = paid ? say("ชำระแล้ว", "Paid") : say("รอตรวจสลิป", "Slip being checked");
+    $("billState").textContent = paid ? (owed ? say("จ่ายมัดจำแล้ว", "Deposit paid") : say("ชำระแล้ว", "Paid")) : say("รอตรวจสลิป", "Slip being checked");
     $("mail").hidden = !paid;
     $("mailTo").textContent = ticket.email ?? "";
     $("open").hidden = !paid;
     $("receipt").href = receipt ?? billLink();
+    for (const id of ["rest", "billPaid", "billOwed"]) $(id).hidden = !owed;
+    if (!owed) return;
+    $("receipt").textContent = say("เปิดบิลมัดจำ", "Open the deposit bill");
+    $("keepBill").textContent = say("คัดลอกลิงก์ของคุณ", "Copy your private link");
+    $("keepNote").textContent = say("ลิงก์นี้ใช้เปิดบิลและจ่ายส่วนที่เหลือ เก็บไว้เฉพาะตัว", "Use the link to open your bills and pay the rest. Keep it to yourself.");
+    $("restSum").textContent = baht(owed);
+    $("restDue").textContent = say("จ่ายภายใน", "Pay by ") + clock(ticket.due);
+    $("restPay").href = billLink();
+    $("billPaid").lastElementChild.textContent = baht(ticket.sum);
+    $("billOwed").lastElementChild.textContent = baht(owed);
   }
   // The key sits after the #, which browsers never send to a server or pass on to another site.
   const billLink = () => new URL($("keepBill").dataset.page + "#" + ticket.id + "." + ticket.bill, location.href).href;

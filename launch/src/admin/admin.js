@@ -13,13 +13,14 @@
     if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error || "server");
     return reply.json();
   });
-  const receiptUrl = globalThis.demoReceipt ?? ((b) => `/admin/api/bookings/${b.id}/receipt`);
+  const receiptUrl = globalThis.demoReceipt ?? ((b, i) => `/admin/api/bookings/${b.id}/receipt?payment=${b.payments[i].id}`);
   const slipUrl = globalThis.demoSlip ?? ((id) => `/admin/api/bookings/${id}/slip`);
 
   // [key, name, which bookings, whether to show it even when it is empty]
   const groups = [
     ["check", "รอตรวจสลิป", (b) => b.status === "booked", () => data.payment === "slip"],
     ["sure", "ยืนยันแล้ว", (b) => b.status === "confirmed", () => true],
+    ["owing", "รอจ่ายส่วนที่เหลือ", (b) => b.status === "confirmed" && b.owed > 0, () => data.payment === "stripe"],
     ["wait", "ชำระแล้ว ต้องเลือกเวลาใหม่", (b) => b.status === "paid", () => true],
     ["back", "คืนเงิน", (b) => b.refunds.length || (b.status === "cancelled" && b.left > 0), () => data.payment === "stripe"],
     ["half", "ยังไม่ชำระ", (b) => b.status === "started", () => true],
@@ -69,15 +70,22 @@
     refunding: "ยังคืนเงินไม่เสร็จ รอให้เสร็จก่อนแล้วจึงลบ",
     amount: "จำนวนเงินไม่ถูกต้อง หรือเกินยอดที่ยังคืนได้",
     balance: "ยอดเงินพร้อมใช้ใน Stripe ยังไม่พอคืน รอเงินเข้าหรือเติมเงินใน Stripe แล้วลองใหม่",
+    part: "คืนได้แค่บางส่วน กดโหลดใหม่ ดูยอดที่คืนแล้ว แล้วลองคืนส่วนที่เหลืออีกครั้ง",
     stripe: "Stripe ไม่รับคำขอนี้ ดูรายละเอียดใน Stripe แล้วลองใหม่",
   };
   const why = ({ message }) => reasons[message] ?? "ทำไม่สำเร็จ กดโหลดใหม่แล้วลองอีกครั้ง";
 
   const dayName = (day) => new Date(day + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
-  const letter = (b) =>
+  const payName = (b, i) => (i ? "ส่วนที่เหลือ" : b.payments[0].amount < b.total ? "มัดจำ" : "เต็มจำนวน");
+  const clock = (ms, lang) => new Date(ms).toLocaleString(lang === "en" ? "en-GB" : "th-TH", { timeZone: "Asia/Bangkok", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const askRest = (b) =>
     b.lang === "en"
+      ? `The balance of ${(b.owed / 100).toLocaleString("en-US")} THB is due by ${clock(b.due, "en")}. Pay or open your bill here: ${b.link}`
+      : `ส่วนที่เหลือ ${baht(b.owed)} กรุณาจ่ายภายใน${clock(b.due)} จ่ายหรือเปิดบิลได้ที่ ${b.link}`;
+  const letter = (b) =>
+    (b.lang === "en"
       ? `Hello ${b.first}, your Gentle Aura session with Kaew is confirmed for ${when(b, "en")} (Bangkok time). We look forward to seeing you.`
-      : `สวัสดีคุณ${b.first} โค้ชแก้วยืนยันนัดเซสชัน Gentle Aura วัน${when(b).replace(/^วัน/, "")} แล้ว แล้วพบกันนะ`;
+      : `สวัสดีคุณ${b.first} โค้ชแก้วยืนยันนัดเซสชัน Gentle Aura วัน${when(b).replace(/^วัน/, "")} แล้ว แล้วพบกันนะ`) + (b.owed ? "\n\n" + askRest(b) : "");
 
   // One button in a dialog: runs the work, then closes. Trouble is shown inside the dialog.
   function sheet(name, work, done) {
@@ -122,9 +130,9 @@
     const attempt = crypto.randomUUID(); // pressing twice still refunds once
     $("refundWho").textContent = `${b.first} ${b.last} คืนได้อีก ${baht(b.left)}`;
     $("refundBaht").max = b.left / 100;
-    $("refundBaht").value = (b.suggested ?? b.left) / 100;
-    $("refundHint").textContent = b.suggested === null ? "ยังไม่ได้ตั้งกติกาคืนเงิน จึงใส่เต็มจำนวนไว้ก่อน แก้ได้" : `ตามกติกาของคุณ วันนี้คืน ${baht(b.suggested)} แก้ได้`;
-    $("refundHow").textContent = (b.method === "promptpay" ? `Stripe จะส่งอีเมลไปที่ ${b.email} เพื่อขอบัญชีธนาคารของลูกค้า แล้วจึงโอนคืน` : "เงินจะกลับไปทางเดิมที่ลูกค้าจ่าย") + " ค่าธรรมเนียม Stripe ของยอดเดิมไม่ได้คืนให้คุณ";
+    $("refundBaht").value = b.left / 100;
+    $("refundHint").textContent = `คุณเป็นคนตัดสินใจ ใส่จำนวนเท่าไรก็ได้ ลูกค้าจ่ายมา: ${b.payments.map((p, i) => `${payName(b, i)} ${baht(p.amount)}`).join(" และ ")}`;
+    $("refundHow").textContent = (b.payments.some((p) => p.method === "promptpay") ? `Stripe จะส่งอีเมลไปที่ ${b.email} เพื่อขอบัญชีธนาคารของลูกค้า แล้วจึงโอนคืน${b.payments.length > 1 ? " ถ้าคืนมากกว่าหนึ่งยอด จะมีอีเมลแยกกัน" : ""}` : "เงินจะกลับไปทางเดิมที่ลูกค้าจ่าย") + " ค่าธรรมเนียม Stripe ของยอดเดิมไม่ได้คืนให้คุณ";
     $("refundOff").hidden = b.status === "cancelled";
     $("refundCancel").checked = b.status !== "cancelled";
     sheet("refund", () => call("POST", `bookings/${b.id}/refund`, { amount: Math.round($("refundBaht").value * 100), attempt, cancel: $("refundCancel").checked }), "ส่งคำขอคืนเงินแล้ว ดูความคืบหน้าได้ในแท็บ คืนเงิน");
@@ -145,7 +153,10 @@
       b.day && el("p", { textContent: `${b.first} ${b.last}` }),
       b.wants && el("p", { textContent: when(b.wants) + (b.held ? " กันเวลาไว้ให้ระหว่างชำระเงิน" : " หมดเวลาที่กันไว้แล้ว คนอื่นจองได้") }),
       el("p", {}, el("a", { href: "tel:" + b.phone, textContent: b.phone }), " ", el("a", { href: "mailto:" + b.email, textContent: b.email })),
-      b.stripe && el("p", { className: "money", textContent: `ชำระ ${baht(b.amount)} ผ่าน Stripe แล้ว` + (b.status === "cancelled" && !b.refunds.length ? " ยังไม่ได้คืนเงิน" : "") }, b.receipt && el("a", { href: receiptUrl(b), target: "_blank", rel: "noopener", textContent: "เปิดบิล" })),
+      ...b.payments.map((p, i) => el("p", { className: "money", textContent: `จ่าย${payName(b, i)} ${baht(p.amount)} แล้ว` }, el("a", { href: receiptUrl(b, i), target: "_blank", rel: "noopener", textContent: "เปิดบิล" }))),
+      b.owed > 0 && el("p", { className: "money tbc", textContent: `ค้าง ${baht(b.owed)}` + (b.due ? (b.due > Date.now() ? " ต้องจ่ายภายใน" + clock(b.due) : " เลยกำหนดแล้ว " + clock(b.due)) : "") }),
+      b.paid > 0 && !b.owed && b.status !== "cancelled" && el("p", { className: "money", textContent: "จ่ายครบแล้ว" }),
+      b.status === "cancelled" && b.paid > 0 && !b.refunds.length && el("p", { className: "money", textContent: "ยังไม่ได้คืนเงิน" }),
       ...b.refunds.map((r) => el("p", { className: "money", textContent: `คืนเงิน ${baht(r.amount)}: ${refundState(r)}` })),
       b.message && el("p", { className: "said", textContent: b.message }),
       el(
@@ -161,6 +172,12 @@
         b.status === "confirmed" &&
           act("คัดลอกข้อความ", "quiet", async () => {
             await navigator.clipboard.writeText(letter(b));
+            tell("คัดลอกแล้ว วางใน LINE หรือ SMS ได้เลย");
+          }),
+        b.owed > 0 &&
+          b.due &&
+          act("คัดลอกข้อความเตือนจ่าย", "quiet", async () => {
+            await navigator.clipboard.writeText(b.lang === "en" ? `Hello ${b.first}. ${askRest(b)}` : `สวัสดีคุณ${b.first} ${askRest(b)}`);
             tell("คัดลอกแล้ว วางใน LINE หรือ SMS ได้เลย");
           }),
         ["paid", "booked", "confirmed"].includes(b.status) && act(b.day ? "เปลี่ยนเวลา" : "เลือกเวลาให้ลูกค้า", "quiet", (button) => move(b, button)),

@@ -17,7 +17,8 @@
   "d1_databases": [{ "binding": "DB", "database_name": "gentle-aura", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "SLIPS", "bucket_name": "gentle-aura-slips" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
-  // Turn on once the domain can send email. The coach then gets a short note for each booking.
+  // Turn on once the domain can send email. The coach then gets a short note for each booking, and clients who
+  // paid a deposit are reminded to pay the rest. Writing to clients needs the paid Workers plan.
   // "send_email": [{ "name": "EMAIL" }],
   "vars": {
     "TEAM_DOMAIN": "", // https://<team>.cloudflareaccess.com
@@ -31,6 +32,6 @@
   // So are Stripe's two:
   //   npx wrangler secret put STRIPE_KEY
   //   npx wrangler secret put STRIPE_WEBHOOK_SECRET
-  "triggers": { "crons": ["0 20 * * *"] },
+  "triggers": { "crons": ["0 20 * * *", "0 2 * * *"] },
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } }
 }
