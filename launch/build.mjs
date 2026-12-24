@@ -9,7 +9,8 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { Script } from "node:vm";
 import sharp from "sharp";
-import { legal } from "./src/legal.js";
+import { samples } from "./src/mails.js";
+import { bi, esc, fill, home, LANGS, money, pieces, plain, speak, tbc as mark_, titleOf } from "./src/live.js";
 import { roomy } from "./worker/calendar.js";
 
 const forCoach = process.argv.includes("--share");
@@ -23,7 +24,6 @@ const pick = (list, name, kinds) => list.find((f) => f.replace(/\.\w+$/, "") ===
 const file = (name, kinds = /\.(jpe?g|png|webp|avif)$/i) => pick(media, name, kinds);
 const pictureFile = (name) => (file(name) ? "media/" + file(name) : !site.live && pick(mock, name, /\.(jpe?g|png)$/i) ? "media/mock/" + pick(mock, name, /\.(jpe?g|png)$/i) : null);
 const film = (name) => file(name, /\.(mp4|mov|webm)$/i);
-const LANGS = ["th", "en"];
 
 // ---- Outside counting, off unless site.json has a number ----
 const { googleAnalytics: ga, metaPixel: meta } = site.tracking ?? {};
@@ -75,19 +75,13 @@ if (site.live && missing.length) {
 if (process.argv.includes("--check")) process.exit(0);
 
 // ---- Small helpers ----
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const bi = (tag, th, en, attrs = "") => `<${tag}${attrs && " " + attrs} data-en="${esc(en)}">${esc(th)}</${tag}>`;
-const money = (baht) => ({ th: baht.toLocaleString("en-US") + " บาท", en: baht.toLocaleString("en-US") + " THB" });
-const price = money(site.price);
 const deposit = byStripe ? site.deposit : null; // a slip is for the whole price
-const rest = deposit && money(site.price - deposit.amount);
 const files = new Map(); // path in the site -> content
 const stamp = (name, content) => {
   const path = name.replace(/(\.\w+)$/, `-${createHash("sha256").update(content).digest("hex").slice(0, 8)}$1`);
   files.set(path, content);
   return path;
 };
-const home = { th: "", en: "en/" };
 const index = demo ? "index.html" : "";
 
 await rm(out, { recursive: true, force: true });
@@ -147,24 +141,23 @@ async function filmFile(name, sound) {
   if (content.length > 4e6) console.log(`  ! ${name}.mp4 is ${(content.length / 1e6).toFixed(1)} MB, which is slow on a phone. Under 4 MB is better.`);
   return stamp(`films/${name}.mp4`, content);
 }
+// The <picture> of one image, or nothing while it has not arrived.
+async function pictureTag(name, alt, root) {
+  const p = await picture(name);
+  if (!p) return null;
+  const list = (items) => items.map(([path, size]) => `${root}${path} ${size}w`).join(", ");
+  const sizes = shown[name] ?? (name.startsWith("certificate") ? "17rem" : "8rem");
+  const fast = name === "hero" ? ' fetchpriority="high"' : ' loading="lazy"';
+  const [middle] = p.plain[Math.floor((p.plain.length - 1) / 2)];
+  return `<picture>${p.sets.map(([type, items]) => `<source type="${type}" srcset="${list(items)}" sizes="${sizes}">`).join("")}<img src="${root}${middle}" srcset="${list(p.plain)}" sizes="${sizes}" width="${p.w}" height="${p.h}" alt="${alt}" decoding="async"${fast}></picture>`;
+}
 async function fillSlots(html, lang, root) {
   const slots = [...html.matchAll(/<figure class="slot([^"]*)"([^>]*?) data-img="images\/([\w-]+)\.\w+" data-alt-th="([^"]*)" data-alt-en="([^"]*)">.*?<\/figure>/gs)];
   for (const [whole, kinds, attrs, name, altTh, altEn] of slots) {
-    const p = await picture(name);
-    let inner = `<figcaption>${name}</figcaption>`;
-    let moving = "";
-    if (p) {
-      const list = (items) => items.map(([path, size]) => `${root}${path} ${size}w`).join(", ");
-      const sizes = shown[name] ?? (name.startsWith("certificate") ? "17rem" : "8rem");
-      const fast = name === "hero" ? ' fetchpriority="high"' : ' loading="lazy"';
-      const [middle] = p.plain[Math.floor((p.plain.length - 1) / 2)];
-      inner = `<picture>${p.sets.map(([type, items]) => `<source type="${type}" srcset="${list(items)}" sizes="${sizes}">`).join("")}<img src="${root}${middle}" srcset="${list(p.plain)}" sizes="${sizes}" width="${p.w}" height="${p.h}" alt="${lang === "en" ? altEn : altTh}" decoding="async"${fast}></picture>`;
-      if (["hero", "door", "window"].includes(name)) {
-        const path = await filmFile(name);
-        if (path) moving = ` data-video="${root}${path}"`;
-      }
-    }
-    html = html.replace(whole, () => `<figure class="slot${kinds.trimEnd()}"${attrs}${moving}>${inner}</figure>`);
+    const tag = await pictureTag(name, lang === "en" ? altEn : altTh, root);
+    const path = tag && ["hero", "door", "window"].includes(name) && (await filmFile(name));
+    const moving = path ? ` data-video="${root}${path}"` : "";
+    html = html.replace(whole, () => `<figure class="slot${kinds.trimEnd()}"${attrs}${moving}>${tag ?? `<figcaption>${name}</figcaption>`}</figure>`);
   }
   return html;
 }
@@ -181,60 +174,26 @@ const mark = '{const h=document.documentElement;h.classList.add("js");setTimeout
 const markHash = `'sha256-${createHash("sha256").update(mark).digest("base64")}'`;
 
 // ---- Pieces of the page that depend on site.json ----
-const tbc = (tag, th, en) => (site.live ? "" : bi(tag, th, en, 'class="tbc"'));
+const tbc = (tag, th, en) => mark_(site, tag, th, en);
 const icons = (await read("icons.html")).trim().split("\n");
-const address = typeof contact.address === "string" ? { th: contact.address, en: contact.address } : contact.address;
-const link = (href, text) => `<a href="${esc(href)}">${esc(text)}</a>`;
-const web = (url) => link(url, new URL(url).hostname.replace("www.", "") + new URL(url).pathname.replace(/\/$/, ""));
-const lineUrl = "https://line.me/R/ti/p/" + encodeURIComponent(contact.line ?? "");
-const ways = [
-  ["โทรศัพท์", "Phone", contact.phone && link("tel:" + contact.phone.replace(/[^\d+]/g, ""), contact.phone), "รอระบุเบอร์โทร", "Number to be set"],
-  ["อีเมล", "Email", contact.email && link("mailto:" + contact.email, contact.email), "รอระบุอีเมล", "Email to be set"],
-  ["สถานที่", "Address", address && bi("span", address.th, address.en), "รอระบุสถานที่", "Address to be set"],
-  ["LINE", "LINE", contact.line && link(lineUrl, contact.line), "รอระบุ LINE ID", "LINE ID to be set"],
-];
-const social = [contact.facebook, contact.instagram].filter(Boolean).map(web);
-const wait = (th, en) => bi("span", th, en);
 const row = (th, en, value, askTh, askEn) => {
   const dd = value ? bi("dd", value.th, value.en) : tbc("dd", askTh, askEn);
   return dd && `<div>${bi("dt", th, en)}${dd}</div>`;
 };
-const showChats = demo ? false : site.reviewsAllowed && chats.length > 0;
-const reviewsShown = showChats || !site.live;
-const shownCertificates = coach.certificates.filter((c) => file(c.picture));
-const titles = coach.certificates.filter((c) => c.short);
-const waiting = coach.certificates.length > shownCertificates.length;
 const storyFilm = await filmFile("coach", true);
 const qr = !byStripe && (await picture("qr"));
 
 const values = (lang, root) => ({
   emotions: site.emotions,
   language: `<a class="lang" href="${root}${home[lang === "th" ? "en" : "th"]}${index}" lang="${lang === "th" ? "en" : "th"}" hreflang="${lang === "th" ? "en" : "th"}" aria-label="${lang === "th" ? "EN, switch to English" : "เปลี่ยนเป็นภาษาไทย"}">${lang === "th" ? "EN" : "ไทย"}</a>`,
-  reviewsLink: reviewsShown ? bi("a", "รีวิว", "Reviews", 'href="#reviews"') : "",
-  // The short list beside the portrait. One without a picture is marked until the certificate arrives.
-  certificates: `<ul class="ticks">${titles.map((c) => `<li><span lang="en">${esc(c.short)}</span>${file(c.picture) ? "" : " " + bi("small", "(รอใบรับรอง)", "(certificate to come)", 'class="tbc"')}</li>`).join("")}</ul>`,
-  wall: !shownCertificates.length
-    ? ""
-    : `<div class="wall wrap" id="certificates"><div><h3>${bi("span", "ใบรับรองของโค้ช", "Kaew's certificates")}</h3>${bi("p", "แตะที่ใบเพื่อดูขนาดใหญ่", "Tap one to see it larger.")}${site.live || !waiting ? "" : bi("p", "ใบอื่น ๆ จะเพิ่มตรงนี้เมื่อได้รับรูป", "The others will be added here as their pictures arrive.", 'class="tbc"')}<div class="arrows" hidden><button type="button" aria-label="${lang === "th" ? "ใบก่อนหน้า" : "Earlier certificates"}"></button><button type="button" aria-label="${lang === "th" ? "ใบถัดไป" : "More certificates"}"></button></div></div><ul>${shownCertificates
-        .map((c) => `<li><button type="button" class="certificate" aria-haspopup="dialog"><figure class="slot" data-img="images/${c.picture}.jpg" data-alt-th="ใบรับรอง ${esc(c.title)} จาก ${esc(c.by)}" data-alt-en="Certificate: ${esc(c.title)}, ${esc(c.by)}"></figure><span lang="en">${esc(c.title)}</span><small lang="en">${esc(c.by)}, ${c.year}</small></button></li>`)
-        .join("")}</ul></div>`,
   reader: `<dialog class="reader" id="reader"><div class="page" tabindex="0" role="group" aria-labelledby="readerText"><img id="readerImage" alt=""></div><p id="readerText" lang="en"></p><div class="bar">${bi("button", "ถัดไป", "Next", 'type="button" class="quiet" id="readerNext"')}${bi("button", "ปิด", "Close", 'type="button" class="btn small" id="readerClose"')}</div></dialog>`,
   story:
     (coach.story ? bi("p", coach.story.th, coach.story.en, 'class="more"') : tbc("p", "ประวัติและประสบการณ์ของโค้ช: รอข้อมูล", "The coach's story and experience: to be added")) +
     (storyFilm ? `<video class="film" controls playsinline preload="none" src="${root}${storyFilm}" aria-label="${lang === "th" ? "โค้ชแก้วทักทาย" : "A hello from Kaew, in Thai"}"></video>` : ""),
-  reviews: !reviewsShown
-    ? ""
-    : `<section class="reviews wrap" id="reviews" data-see="reviews"><h2>${bi("span", "ข้อความจากลูกค้า", "Messages from clients")}</h2>` +
-      (showChats
-        ? bi("p", "ข้อความที่ส่งถึงโค้ชแก้วหลังเซสชัน แตะเพื่ออ่านขนาดใหญ่ ความรู้สึกของแต่ละคนไม่เหมือนกัน", "Sent to Kaew after a session, in Thai. Tap one to read it larger. Every person's experience is different.") +
-          `<ul>${chats.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog"><figure class="slot" data-img="images/${n}.jpg" data-alt-th="ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว" data-alt-en="Message from client ${i + 1} to Kaew, in Thai"></figure></button></li>`).join("")}</ul></section>`
-        : tbc("p", "ข้อความของลูกค้าจะแสดงตรงนี้ เมื่อลูกค้าแต่ละคนอนุญาตแล้ว", "Client messages will appear here once each client has agreed.") + "</section>"),
   terms:
     row("สถานที่", "Place", session.place, "รอยืนยัน: พบกันที่ไหน หรือทำออนไลน์ได้ไหม", "To be confirmed: where we meet, or whether it can be online") +
     row("เลื่อนหรือยกเลิก", "Changes", session.changes, "รอยืนยัน: เงื่อนไขการเลื่อนนัด", "To be confirmed: rescheduling terms") +
     row("หลังเซสชัน", "Follow-up", session.followUp, "รอยืนยัน: มีการติดตามผลหรือไม่ และทางช่องทางไหน", "To be confirmed: whether there is a follow-up, and how"),
-  contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
-  contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),
   policyLink: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a> · <a href="${root}${home[lang]}terms${demo ? ".html" : ""}" target="_blank">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking terms"}</a>`,
   legalLinks: `<a href="${root}${home[lang]}privacy${demo ? ".html" : ""}">${lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy policy"}</a>\n    <a href="${root}${home[lang]}terms${demo ? ".html" : ""}">${lang === "th" ? "เงื่อนไขการจองและยกเลิก" : "Booking and cancellation terms"}</a>${demo && !forCoach ? `\n    <a href="${root}admin/index.html">${lang === "th" ? "ดูหน้าของโค้ช (ตัวอย่าง)" : "See the coach's pages (preview)"}</a>` : ""}`,
   payee: site.payee ? `${lang === "th" ? "ชื่อบัญชี" : "Account name"}: ${esc(site.payee)}` : lang === "th" ? "ชื่อบัญชี: รอระบุ" : "Account name: to be set",
@@ -245,24 +204,17 @@ const values = (lang, root) => ({
     : bi("p", demo ? "หน้าตัวอย่าง: ยังไม่มี QR จริง กรุณาอย่าโอนเงิน แนบรูปใดก็ได้เพื่อลองขั้นต่อไป ไม่มีอะไรถูกส่งออกไป" : "หน้าทดสอบ: กรุณาอย่าโอนเงินจริง", demo ? "Preview: there is no real QR code yet, so please do not transfer money. Attach any picture to try the next step. Nothing is sent." : "Test site: please do not transfer real money.", 'class="draft"'),
   paidBy: byStripe ? bi("dd", "Stripe", "Stripe") : bi("dd", "QR พร้อมเพย์", "PromptPay QR"),
   billPage: demo ? "bill.html" : "bill",
-  depositLine: deposit
-    ? bi("p", `จ่ายเต็มจำนวน หรือมัดจำ ${money(deposit.amount).th} แล้วจ่ายอีก ${rest.th} ก่อนนัด ${deposit.balanceHoursBefore} ชั่วโมง`, `Pay in full, or a ${money(deposit.amount).en} deposit and the other ${rest.en} at least ${deposit.balanceHoursBefore} hours before`, 'class="split"')
-    : "",
   "billNote-th": byStripe ? "หน้านี้เป็นสรุปการจอง บิลตัวจริงจาก Stripe เปิดได้จากปุ่มด้านบน ไม่ใช่ใบกำกับภาษี" : "หน้านี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี",
   "billNote-en": byStripe ? "This is a summary of your booking. The bill itself comes from Stripe and opens with the button above. It is not a tax invoice." : "This is a summary of your booking, not a receipt or tax invoice.",
   howToBook: byStripe ? bi("dd", "เลือกวันเวลา กรอกข้อมูล แล้วชำระเงิน นัดยืนยันทันที", "Choose a time, fill in your details, then pay. Your session is confirmed at once") : bi("dd", "เลือกวันเวลา กรอกข้อมูล ชำระเงินผ่าน QR แล้วรอการยืนยัน", "Choose a time, fill in your details, pay by QR code, then wait for us to confirm"),
   afterRegister: byStripe
     ? bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินด้วยพร้อมเพย์หรือบัตร เมื่อจ่ายแล้วนัดของคุณยืนยันทันที และได้รับใบเสร็จทางอีเมล", "We hold the time you chose for 30 minutes while you pay by PromptPay or card. Once you have paid, your session is confirmed at once and a receipt is emailed to you.")
     : bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินผ่าน QR ส่งสลิปแล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล", "We hold the time you chose for 30 minutes while you pay by QR code. Send your slip, then wait for us to confirm by phone or email."),
-  lineOA: contact.line ? `<a href="${esc(lineUrl)}" target="_blank" rel="noopener">LINE OA</a>` : "LINE OA",
   doneNote: demo ? bi("p", "หน้าตัวอย่าง: การจองนี้ยังไม่ถูกบันทึกหรือส่งไปที่ใด", "Preview: this booking was not saved or sent.", 'class="draft"') : "",
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
   saveQr: qr ? bi("a", "บันทึกรูป QR", "Save the QR picture", `class="save" href="${root}${qr.plain[0][0]}" download="gentle-aura-qr.png"`) : "",
-  price: price[lang],
-  deposit: deposit ? money(deposit.amount)[lang] : "",
-  planData: deposit ? ` data-deposit="${deposit.amount * 100}" data-hours="${deposit.balanceHoursBefore}" data-price="${site.price * 100}"` : "",
-  "price-th": price.th,
-  "price-en": price.en,
+  // How long before the session the rest is due, for the choice between the whole price and a deposit.
+  planData: ` data-hours="${site.deposit?.balanceHoursBefore ?? 24}"`,
   scripts: `<script src="${root}${visitsJs}"></script>\n<script src="${root}${js}"></script>`,
   cookies: cookies(lang, root),
 });
@@ -279,40 +231,31 @@ function cookies(lang, root) {
 </section>`;
 }
 
-const words = {
-  th: { title: "ปล่อยวางอดีต คลายปมในใจ กับโค้ชส่วนตัว 1:1 | Gentle Aura", about: `เซสชัน emotional detox ส่วนตัวกับโค้ชแก้ว สำหรับคนที่ยังปล่อยวางอดีตไม่ได้ โกรธ เสียใจ หรือรู้สึกผิดกับเรื่องเดิม ประมาณ 3 ชั่วโมง ${price.th}`, session: "เซสชัน emotional detox ส่วนตัว 1:1", kind: "การโค้ชส่วนตัว", describes: "เซสชันโค้ชส่วนตัว 1:1 ประมาณ 3 ชั่วโมง ด้วยแนวทาง NLP และ Time Line Therapy® ไม่ใช่การรักษาโรค และไม่ทดแทนแพทย์หรือจิตแพทย์", job: "โค้ช" },
-  en: { title: "Private Emotional Detox Coaching, Thailand | Gentle Aura", about: `A private one-to-one emotional detox session with coach Thanita Pitiwan, for feelings about the past that are hard to put down. About 3 hours, ${price.en}.`, session: "Private one-to-one emotional detox session", kind: "Private coaching", describes: "A private one-to-one coaching session of about 3 hours using NLP and Time Line Therapy®. It is not medical treatment and does not replace a doctor or psychiatrist.", job: "Coach" },
-};
 const url = site.url?.replace(/\/$/, "");
 
-function head(lang, root, { title, about, path = "", graph }) {
+function head(lang, root, { title, path = "", main }) {
   const at = (l) => `${url}/${home[l]}${path}`;
   const share = files.has("images/share.jpg") && url;
   return [
     `<title>${esc(title)}</title>`,
-    about && `<meta name="description" content="${esc(about)}">`,
+    main && '<meta name="description" content="{{about}}">',
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta name="theme-color" content="#33142a">',
     demo && '<meta name="claude:search" content="Gentle Aura launch preview: the site as it will go live, with working steps for register, payment and booking, an English page, a privacy policy and booking terms. Nothing is sent from the preview.">',
     (!site.live || demo) && '<meta name="robots" content="noindex">',
     url && !demo && `<link rel="canonical" href="${at(lang)}">\n<link rel="alternate" hreflang="th" href="${at("th")}">\n<link rel="alternate" hreflang="en" href="${at("en")}">\n<link rel="alternate" hreflang="x-default" href="${at("th")}">`,
-    graph && `<meta property="og:type" content="website">\n<meta property="og:site_name" content="Gentle Aura">\n<meta property="og:locale" content="${lang === "th" ? "th_TH" : "en_US"}">\n<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="${esc(about)}">`,
-    graph && url && `<meta property="og:url" content="${at(lang)}">`,
-    graph && share && `<meta property="og:image" content="${url}/images/share.jpg">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">`,
+    main && `<meta property="og:type" content="website">\n<meta property="og:site_name" content="Gentle Aura">\n<meta property="og:locale" content="${lang === "th" ? "th_TH" : "en_US"}">\n<meta property="og:title" content="${esc(title)}">\n<meta property="og:description" content="{{about}}">`,
+    main && url && `<meta property="og:url" content="${at(lang)}">`,
+    main && share && `<meta property="og:image" content="${url}/images/share.jpg">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">`,
     `<link rel="icon" href="${root}icon.svg" type="image/svg+xml">`,
     `<link rel="preload" href="${root}fonts/noto-serif-thai-thai-400-normal.woff2" as="font" type="font/woff2" crossorigin>`,
     `<link rel="stylesheet" href="${root}${css}">`,
     `<script>${mark}</script>`,
-    graph && url && !demo && `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c")}</script>`,
+    main && url && !demo && "{{graph}}",
   ]
     .filter(Boolean)
     .join("\n");
 }
-
-// Puts one language into the page and leaves no trace of the other.
-const speak = (html, lang) =>
-  html.replace(/<(\w+)([^>]*?) data-en="([^"]*)"([^>]*)>([^<]*)<\/\1>/g, (_, tag, a, en, b, th) => (lang === "en" && !en ? "" : `<${tag}${a}${b}>${lang === "en" ? en : th}</${tag}>`));
-const plain = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const template = await read("page.html");
 // Only the chosen emotions design goes into the page, except where the coach is choosing.
@@ -320,65 +263,66 @@ const page = template
   .replace(/ *<!-- by (\w+) -->\n([^]*?) *<!-- end -->\n/g, (_, way, part) => (way === site.payment ? part : ""))
   .replace(/\n\s*<!-- Design (\d)[^]*?(?=\n\s*<!-- Design|\n\s*<div class="after")/g, (part, n) => (forCoach || +n === site.emotions ? part.replace(/<!--.*?-->/, "") : ""));
 
+// The questions in page.html are the starting text. The coach can change them in the back office.
+const QUESTIONS = /<details><summary data-en="([^"]*)">([^<]*)<\/summary><p data-en="([^"]*)">([^<]*)<\/p><\/details>/g;
+const priceWord = (s) => plain(s).replace(/\{\{price(-\w+)?\}\}/g, "{price}");
+const reviews = site.reviewsAllowed && !demo ? chats : []; // never in a preview
+const allowed = [...coach.certificates.map((c) => c.picture), ...reviews].filter((name) => file(name));
+
+// Puts a page in the site. The server also gets a copy with the coach's pieces left open, see worker/live.js.
+const put = (path, html, live) => {
+  files.set(path, fill(html, live));
+  if (!demo && /\{\{/.test(html)) files.set(`live/${path}.txt`, html);
+};
+const made = {};
 for (const lang of LANGS) {
-  const root = lang === "en" ? "../" : demo ? "" : "/";
-  const base = demo ? root : "/";
-  const fill = { ...values(lang, base) };
-  let html = page.replace(/\{\{([\w-]+)\}\}/g, (all, key) => (key === "head" ? all : (fill[key] ?? all)));
+  const base = demo ? (lang === "en" ? "../" : "") : "/";
+  let html = fill(page, values(lang, base));
+  const faq = [...html.matchAll(QUESTIONS)].map(([, qEn, qTh, aEn, aTh]) => ({ q: { th: priceWord(qTh), en: priceWord(qEn) }, a: { th: priceWord(aTh), en: priceWord(aEn) } }));
+  if (faq.length < 10) throw new Error("the questions were not found in the page");
+  html = html.replace(/<details><summary data-en=[^]*<\/details>(?=\s*<\/div>\s*<\/section>)/, "{{faq}}");
   html = speak(html, lang).replace('<html lang="th">', `<html lang="${lang}">`);
   if (lang === "en") html = html.replace('aria-label="เมนูหลัก"', 'aria-label="Main menu"').replace('aria-label="เมนู"', 'aria-label="Menu"');
   html = await fillSlots(html, lang, base);
-  const w = words[lang];
-  const id = (name) => ({ "@id": `${url}/#${name}` });
-  const questions = [...html.matchAll(/<summary>(.*?)<\/summary><p>(.*?)<\/p>/g)].map(([, q, a]) => ({ "@type": "Question", name: plain(q), acceptedAnswer: { "@type": "Answer", text: plain(a) } }));
-  const here = `${url}/${home[lang]}`;
-  const graph = [
-    { "@type": "WebSite", ...id("website"), url: `${url}/`, name: "Gentle Aura", inLanguage: LANGS },
-    { "@type": "WebPage", "@id": here + "#page", url: here, name: w.title, description: w.about, inLanguage: lang, isPartOf: id("website"), mainEntity: id("session") },
-    { "@type": "Person", ...id("coach"), name: lang === "th" ? "ธนิตา ปิติวรรณ" : "Thanita Pitiwan", alternateName: lang === "th" ? ["แก้ว", "Thanita Pitiwan"] : ["Kaew", "ธนิตา ปิติวรรณ"], jobTitle: w.job, ...(shownCertificates.length && { hasCredential: shownCertificates.map((c) => ({ "@type": "EducationalOccupationalCredential", name: c.title, recognizedBy: { "@type": "Organization", name: c.by } })) }), ...(social.length && { sameAs: [contact.facebook, contact.instagram].filter(Boolean) }) },
-    { "@type": "Service", ...id("session"), name: w.session, serviceType: w.kind, description: w.describes, provider: id("coach"), areaServed: { "@type": "Country", name: "Thailand" }, offers: { "@type": "Offer", price: String(site.price), priceCurrency: "THB", url: here + "#start" } },
-    { "@type": "FAQPage", "@id": here + "#faqpage", inLanguage: lang, mainEntity: questions },
-  ];
-  if (questions.length < 10) throw new Error("the questions were not found in the page");
   if (lang === "th" && file("share")) {
     const share = await cached("media/" + file("share"), "share.jpg", (to) => sharp("media/" + file("share")).rotate().resize(1200, 630, { fit: "cover" }).jpeg({ quality: 82, mozjpeg: true }).toFile(to));
     files.set("images/share.jpg", share);
   }
-  html = html.replace("{{head}}", () => head(lang, base, { ...w, graph }));
-  const left = html.match(/\{\{.*?\}\}|data-en=/);
+  html = html.replace("{{head}}", () => head(lang, base, { title: titleOf(lang), main: true }));
+  const start = { icons, pictures: Object.fromEntries(await Promise.all(allowed.map(async (name) => [name, await pictureTag(name, "{alt}", base)]))), faq, reviews };
+  if (!demo) files.set("live/start.json", JSON.stringify(start));
+  const live = pieces({ ...site, deposit, faq, reviews }, lang, { ...start, away: base + home[lang] + index });
+  made[lang] = { html, live, faq };
+  put(home[lang] + "index.html", html, live);
+  const left = files.get(home[lang] + "index.html").match(/\{\{.*?\}\}|data-en=/);
   if (left) throw new Error("not filled in: " + left[0]);
-  files.set(home[lang] + "index.html", html);
 
   // Privacy policy and terms share the page's own top and bottom.
   const top = html.slice(html.indexOf("<header>"), html.indexOf("</header>") + 9);
   const bottom = html.slice(html.indexOf("<footer>"), html.indexOf("</footer>") + 9);
-  const homeLinks = (part) => part.replace(/href="#/g, `href="${base}${home[lang]}${index}#`);
-  for (const [name, doc] of Object.entries(legal(site))) {
-    const { title, intro, parts } = doc[lang];
-    const say = (s) => esc(s).replace(/\[\[(.*?)\]\]/g, '<span class="tbc">$1</span>');
+  const homeLinks = (part) => part.replace(/href="#/g, `href="${base}${home[lang]}${index}#`).replaceAll("{{reviewsLink}}", "{{reviewsAway}}");
+  for (const [name, title] of Object.entries({ privacy: { th: "นโยบายความเป็นส่วนตัว", en: "Privacy policy" }, terms: { th: "เงื่อนไขการจองและยกเลิก", en: "Booking and cancellation terms" } })) {
     const other = lang === "th" ? "en" : "th";
-    files.set(
+    put(
       `${home[lang]}${name}.html`,
       `<!DOCTYPE html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
-${head(lang, base, { title: title + " | Gentle Aura", path: name })}
+${head(lang, base, { title: title[lang] + " | Gentle Aura", path: name })}
 </head>
 <body>
 ${name === "privacy" || name === "terms" ? cookies(lang, base) : ""}
 ${homeLinks(top).replace(/(<a class="lang" href=")[^"]*/, `$1${base}${home[other]}${name}${demo ? ".html" : ""}`)}
 <main id="main" class="wrap paper-page">
-<h1>${title}</h1>
-${site.legalApproved ? "" : `<p class="draft">${lang === "th" ? "ฉบับร่าง: รอโค้ชและนักกฎหมายตรวจก่อนใช้จริง" : "Draft: to be checked by the coach and a lawyer before use"}</p>`}
-<p>${say(intro)}</p>
-${parts.map(([h, items]) => `<h2${["คุกกี้", "Cookies"].includes(h) ? ' id="cookies-used"' : ""}>${esc(h)}</h2>\n<ul>${items.map((i) => `<li>${say(i)}</li>`).join("")}</ul>`).join("\n")}
+{{${name}}}
 </main>
 ${homeLinks(bottom)}
 <script src="${base}${visitsJs}"></script>
 </body>
 </html>
 `,
+      live,
     );
   }
 }
@@ -387,13 +331,13 @@ ${homeLinks(bottom)}
 if (byStripe) {
   const billJs = stamp("bill.js", (demo ? await read("api-demo.js") : await read("api.js")) + (await read("bill.js")));
   for (const lang of LANGS) {
-    const home_ = files.get(home[lang] + "index.html");
+    const { html: home_, live } = made[lang];
     const base = demo ? (lang === "en" ? "../" : "") : "/";
     const paper = (name, title, body, script = "") => {
-      const links = (part) => part.replace(/href="#/g, `href="${base}${home[lang]}${index}#`).replace(/<a class="lang".*?<\/a>/s, "");
+      const links = (part) => part.replace(/href="#/g, `href="${base}${home[lang]}${index}#`).replaceAll("{{reviewsLink}}", "{{reviewsAway}}").replace(/<a class="lang".*?<\/a>/s, "");
       const top = home_.slice(home_.indexOf("<header>"), home_.indexOf("</header>") + 9);
       const page = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n${head(lang, base, { title: title + " | Gentle Aura", path: name })}\n${site.live && !demo ? '<meta name="robots" content="noindex">\n' : ""}</head>\n<body>\n${links(top)}\n<main id="main" class="wrap paper-page">\n${body}\n</main>\n${script}\n</body>\n</html>\n`;
-      files.set(`${home[lang]}${name}.html`, page);
+      put(`${home[lang]}${name}.html`, page, live);
     };
     const [th, en] = [(s) => (lang === "th" ? s : ""), (s) => (lang === "en" ? s : "")];
     paper(
@@ -423,7 +367,7 @@ if (byStripe) {
           `<p class="draft">${th("ตัวอย่างเท่านั้น หน้าจริงเป็นของ Stripe แสดงโลโก้และสีของ Gentle Aura และมีปุ่มดาวน์โหลด PDF")}${en("A sample only. The real page is Stripe's, with Gentle Aura's logo and colours, and a button to download a PDF.")}</p>\n<section class="bill stripe-sample"><div><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 36c-10 0-15-6-16-16 6 0 10 2 12 6M24 36c10 0 15-6 16-16-6 0-10 2-12 6M24 36c-9 3-16 1-21-6 3-2 5-2 7-2M24 36c9 3 16 1 21-6-3-2-5-2-7-2"/><path fill="#33142a" d="M24 8c6 6 8 14 0 28-8-14-6-22 0-28z"/></svg><p>${th("ใบเสร็จจาก Gentle Aura")}${en("Receipt from Gentle Aura")}</p></div><dl>${rows.map(([k, v], i) => `<div${i === 3 ? ' class="total"' : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></section>`,
         );
       };
-      sample("bill-sample", ["", "your "], price);
+      sample("bill-sample", ["", "your "], money(site.price));
       if (deposit) {
         sample("bill-sample-deposit", ["มัดจำ", "deposit for your "], money(deposit.amount));
         sample("bill-sample-balance", ["ส่วนที่เหลือของ", "balance for your "], money(site.price - deposit.amount));
@@ -436,8 +380,10 @@ files.set("icon.svg", await read("icon.svg"));
 files.set("404.html", `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ไม่พบหน้านี้ | Gentle Aura</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/${css}"></head><body><main class="wrap paper-page"><h1>ไม่พบหน้านี้</h1><p>ลิงก์อาจเก่าหรือพิมพ์ไม่ครบ</p><p lang="en">We could not find this page.</p><p><a class="btn" href="/">กลับหน้าแรก</a></p></main></body></html>`);
 
 // ---- The coach's booking list ----
-const shell = async () => (demo ? await read("admin/demo.js") : "") + (await read("admin/shell.js"));
-const adminJs = stamp("admin/desk.js", (await shell()) + (await read("admin/desk.js")));
+// The preview's pretend server needs the same starting text, emails and checks as the real one.
+const pretend = !demo ? "" : `globalThis.demoStart = ${JSON.stringify({ form: { price: site.price, deposit: { on: !!deposit, amount: deposit?.amount ?? 5000 }, contact: { ...contact, address: typeof contact.address === "string" ? { th: contact.address, en: contact.address } : contact.address }, faq: made.th.faq, certificates: coach.certificates }, mails: samples({ price: site.price, deposit, place: session.place, line: contact.line, link: "https://example.com/bill#sample" }) })};\n{\n${(await read("edits.js")).replace("export function check", "globalThis.demoCheck = check;\nfunction check")}}\n`;
+const shell = async () => pretend + (demo ? await read("admin/demo.js") : "") + (await read("admin/shell.js"));
+const adminJs = stamp("admin/desk.js", (await shell()) + (await Promise.all(["desk", "clients", "money", "website", "emails"].map((name) => read(`admin/${name}.js`)))).join("\n"));
 const resultsJs = stamp("admin/results.js", (await shell()) + (demo ? await read("admin/demo-visits.js") : "") + (await read("admin/visits.js")));
 const deskCss = stamp("admin/desk.css", await read("admin/desk.css"));
 const staffPage = async (name, script) => {

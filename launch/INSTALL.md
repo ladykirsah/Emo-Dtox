@@ -10,7 +10,7 @@
 ## 2. Cloudflare
 Use an account that belongs to the coach or to the site's owner. The free plan is enough to start.
 1. Run `npm install`, then `npx wrangler login`.
-2. Run `npm run deploy`. The first time, this creates the database, its table and the private slip storage. R2 storage must be turned on once in the dashboard and may ask for a card.
+2. Run `npm run deploy`. The first time, this creates the database, its table and the private storage for slips and for pictures the coach adds. R2 storage must be turned on once in the dashboard and may ask for a card.
 3. Add the domain to the account. In `wrangler.jsonc`, fill in `routes`, and set `workers_dev` to false.
 
 ## 3. The coach's sign-in for /admin
@@ -21,13 +21,13 @@ Until this is done, nobody can open the back office. Cloudflare Access asks who 
 4. Allow only the email addresses of the coach and the manager, one by one. Never use "everyone" or a whole email domain.
 5. Give the App Launcher the same policy, because people set up their face, fingerprint or authenticator there.
 6. Copy the team address into `TEAM_DOMAIN` and the application's AUD tag (under Additional settings) into `POLICY_AUD` in `wrangler.jsonc`. Put the coach's email in `OWNERS`. Several owners are separated by commas.
-7. After going live, the coach signs in, opens Security and gives the manager access there. A manager needs both: the Cloudflare policy and the Security page.
+7. After going live, the coach signs in, opens Settings and gives the manager access there. A manager needs both: the Cloudflare policy and the Settings page.
 8. The coach sets up a second device on the first day. Then test it: sign in on both, press "Sign out everywhere" on one, and check that the other one is out.
 9. Protect the Cloudflare account itself with a strong password and two-factor sign-in. Whoever holds it can reach everything stored here, and can reset a lost second step.
 
 If the multi-factor step is not in the account's plan, use Google as the identity provider in place of One-time PIN, and turn on 2-Step Verification in those Google accounts.
 
-What it does: a session ends after 30 minutes without use and always after 12 hours. The owner can do everything. A manager can do everything except read what clients wrote and give people access. The coach gets an email about a new device, a refund, a download of a client's data and a new person, once email sending (section 5) is set up. The record on the Security page cannot be changed from the site and is kept for `keep.activityDays`. What a client wrote is erased `keep.messageDays` after the session.
+What it does: a session ends after 30 minutes without use and always after 12 hours. The owner can do everything. A manager can do everything except read what clients wrote and give people access. The coach gets an email about a new device, a refund, a download of a client's data and a new person, once email sending (section 5) is set up. The history on the Settings page cannot be changed from the site and is kept for `keep.activityDays`. What a client wrote is erased `keep.messageDays` after the session.
 
 ## 4. Google Calendar
 Until this is done, clients cannot choose a time. To open without it, set `"googleCalendar"` to false in `site.json`.
@@ -49,7 +49,7 @@ Until this is done, clients can register but not pay. The account must be regist
 7. Under Settings, Business, Customer emails, turn on both "Successful payments" and "Refunds", which are separate switches, and set the default language to Thai. Thai accounts must send receipts. Test payments send no emails by themselves; open the payment and choose "Send receipt" to see one.
 8. Under Settings, Business, Branding, open "Email receipts". Add `stripe-branding/logo.png` as the logo and `stripe-branding/icon.png` as the icon, with brand colour `#33142a` and accent colour `#dab56f`. The payment page takes its look from the same Branding settings.
 9. `"deposit"` in `site.json` lets clients choose to pay part first: `{ "amount": 5000, "balanceHoursBefore": 24 }`. Set it to `null` to take only the full price. The deposit is not offered when the rest would already be due.
-10. The site emails clients who still owe the rest, three days and one day before it is due. Sending to clients needs Cloudflare's paid Workers plan and email sending set up for your domain. Without it, the coach copies the reminder at `/admin/` and sends it on LINE.
+10. Two emails can go to clients by themselves: one the day before a session, and one three days before the balance is due and again on its last day. They need `url`, `send_email` and `NOTIFY_FROM` filled in, email sending set up for the domain, and Cloudflare's paid Workers plan. The coach turns each one on or off in Settings. Until then, the coach copies the reminder at `/admin/` and sends it on LINE.
 
 How it works: the client chooses a time and fills in the form, and the site holds that time for 30 minutes or a little more. Stripe's page closes before the hold ends. Once the money arrives the appointment is confirmed and Stripe emails the receipt. If the client does not pay, the time opens again by itself. If money still arrives late, the client gets the same time when it is free, or chooses another without paying again. A client who paid a deposit gets a private link that shows every bill and takes the rest. Nothing is charged by itself, and a booking with money still owed is never cancelled by itself. At `/admin/` the coach sees who owes what, and can move an appointment or return any amount. Refunds are the coach's decision each time. A PromptPay refund waits until the client answers Stripe's email with a bank account; a card refund goes back by itself. Stripe keeps its fee on a refunded payment, and a refund needs enough money in the Stripe balance.
 
@@ -62,6 +62,13 @@ To take a slip instead of Stripe, set `"payment"` to `"slip"`, fill in `payee` a
 2. Have a Thai lawyer check the privacy policy and booking terms, and have the coach read every page.
 3. Set `legalApproved`, `textApproved` and `live` to true. The build stops if anything is missing.
 4. Run `npm run deploy`, then add the site to Google Search Console and send it `/sitemap.xml`.
+
+## What the coach can change on the website
+Price, deposit, contacts, questions, certificates and reviews are changed at `/admin/` under Website, and need no new deploy. `site.json` holds the starting text. Once the coach has published a change, the coach's version is used for all of these except reviews, so later changes to those parts of `site.json` do not show. "Bring back" on the first version returns to `site.json`.
+
+- A new price or deposit is for new bookings. Existing ones keep theirs.
+- A review shows only after the day and way the client agreed is saved, and leaves the site at once when it is taken off.
+- Every page still shows the starting text if the database cannot be read.
 
 ## Later
 - A note to the coach for each booking: turn on `send_email` in `wrangler.jsonc`, and fill in `NOTIFY_FROM` and `NOTIFY_TO`.

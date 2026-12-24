@@ -19,7 +19,7 @@ globalThis.desk = (() => {
   const call =
     globalThis.demoCall ??
     (async (method, path, data) => {
-      const reply = await fetch("/admin/api/" + path, { method, redirect: "manual", headers: data && { "Content-Type": "application/json" }, body: data && JSON.stringify(data) }).catch(() => {
+      const reply = await fetch("/admin/api/" + path, { method, redirect: "manual", headers: data && !(data instanceof Blob) ? { "Content-Type": "application/json" } : {}, body: data instanceof Blob ? data : data && JSON.stringify(data) }).catch(() => {
         throw new Error("offline");
       });
       // Cloudflare answers with a redirect once its own sign-in has run out.
@@ -56,6 +56,23 @@ globalThis.desk = (() => {
     times: ["ต้องมีเวลาเริ่มอย่างน้อยหนึ่งเวลา", "Keep at least one start time."],
     "too-close": ["เวลาเริ่มใกล้กันเกินไป แต่ละเซสชันใช้ 3 ชั่วโมง และพักอีก 30 นาที", "The start times are too close. Each session takes 3 hours, with 30 minutes between."],
     days: ["ตรวจวันเริ่มและวันสุดท้ายอีกครั้ง", "Check the first and last day."],
+    note: ["บันทึกยาวเกิน 200 ตัวอักษร", "The note is longer than 200 characters."],
+    month: ["ตรวจเดือนแรกและเดือนสุดท้ายอีกครั้ง", "Check the first and last month."],
+    "price-number": ["ใส่ราคาเป็นจำนวนเต็มบาท ตั้งแต่ 100", "Enter the price in whole baht, 100 or more."],
+    "deposit-number": ["มัดจำต้องเป็นจำนวนเต็มบาท และน้อยกว่าราคาเต็ม", "The deposit has to be in whole baht and less than the full price."],
+    "contact-phone": ["ตรวจเบอร์โทรที่ช่องทางติดต่ออีกครั้ง", "Check the phone number under Contacts."],
+    "contact-email": ["ตรวจอีเมลที่ช่องทางติดต่ออีกครั้ง", "Check the email under Contacts."],
+    "contact-line": ["ใส่ LINE ID ให้ถูกต้อง เช่น @gentleaura ลูกค้าต้องใช้ทักมาเรื่องเวลา", "Enter a LINE ID, such as @gentleaura. Clients need it to ask about times."],
+    "contact-facebook": ["ใส่ลิงก์หน้า Facebook เช่น facebook.com/ชื่อเพจ", "Enter the address of the Facebook page, such as facebook.com/yourpage."],
+    "contact-instagram": ["ใส่ลิงก์ Instagram เช่น instagram.com/ชื่อบัญชี", "Enter the Instagram address, such as instagram.com/youraccount."],
+    "contact-address": ["ใส่ที่อยู่ทั้งภาษาไทยและอังกฤษ", "Enter the address in both Thai and English."],
+    faq: ["ทุกคำถามต้องมีคำถามและคำตอบทั้งภาษาไทยและอังกฤษ และต้องเหลืออย่างน้อยหนึ่งข้อ", "Every question needs its text and answer in Thai and English, and at least one has to stay."],
+    certificates: ["ใบรับรองที่มีรูปต้องมีชื่อ ผู้ออกใบ และปี", "A certificate with a picture needs its title, who gave it, and the year."],
+    newer: ["มีคนเพิ่งแก้เว็บก่อนหน้านี้ ทิ้งการแก้ไขนี้แล้วเริ่มจากเวอร์ชันล่าสุด", "Someone else has just changed the site. Discard this draft and start from the newest version."],
+    permission: ["บันทึกก่อนว่าลูกค้าอนุญาตวันไหนและทางไหน", "First save when and how the client agreed."],
+    "picture-type": ["ไฟล์นี้เปิดเป็นรูปไม่ได้ ใช้ JPG, PNG หรือ WebP", "This file does not open as a picture. Use a JPG, PNG or WebP."],
+    "picture-size": ["รูปใหญ่เกินไป ลองใช้ภาพหน้าจอ", "The picture is too large. Try a screenshot."],
+    "mail-off": ["ยังส่งอีเมลไม่ได้ เพราะยังไม่ได้ตั้งค่าการส่ง", "Emails cannot be sent yet, because sending is not set up."],
     always: ["คนนี้เป็นเจ้าของ เปลี่ยนที่นี่ไม่ได้", "This person is an owner and cannot be changed here."],
   };
   const why = ({ message }) => t(...(reasons[message] ?? ["ทำไม่สำเร็จ โหลดหน้านี้ใหม่แล้วลองอีกครั้ง", "That did not work. Reload the page and try again."]));
@@ -105,7 +122,7 @@ globalThis.desk = (() => {
   };
 
   // ---- Menu ----
-  const links = { today: ["วันนี้", "Today"], calendar: ["ปฏิทิน", "Calendar"], bookings: ["การจอง", "Bookings"], visitors: ["ผู้เข้าชมเว็บ", "Visitors"], security: ["ความปลอดภัย", "Security"] };
+  const links = { today: ["วันนี้", "Today"], calendar: ["ปฏิทิน", "Calendar"], clients: ["ลูกค้า", "Clients"], money: ["การเงิน", "Money"], website: ["เว็บไซต์", "Website"], settings: ["ตั้งค่า", "Settings"] };
   let me;
   function menu(here) {
     menu.here = here ?? menu.here;
@@ -117,7 +134,7 @@ globalThis.desk = (() => {
     }
     const row = $("menu");
     const at = $("to-" + menu.here);
-    if (row.scrollWidth > row.clientWidth) row.scrollLeft = at.offsetLeft - row.clientWidth / 3;
+    if (at && row.scrollWidth > row.clientWidth) row.scrollLeft = at.offsetLeft - row.clientWidth / 3;
     $("menu").ariaLabel = t("เมนูหลังบ้าน", "Back office menu");
     $("out").textContent = t("ออกจากระบบ", "Sign out");
     $("language").textContent = t("English", "ไทย");

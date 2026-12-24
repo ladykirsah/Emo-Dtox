@@ -4,12 +4,13 @@
   const at = (d, time) => Date.parse(`${d}T${time}:00+07:00`);
   const PRICE = 1590000;
   const uuid = () => crypto.randomUUID();
-  const pay = (amount, method = "promptpay") => ({ id: uuid(), amount, method });
+  const pay = (amount, method = "promptpay", ago = 5) => ({ id: uuid(), amount, method, at: new Date(Date.now() - ago * 864e5).toISOString() });
   // Sundays are closed, so the sample appointments avoid them.
   const open = (n) => (new Date(day(n) + "T00:00:00Z").getUTCDay() === 0 ? open(n + 1) : n);
+  let phones = 0;
   const person = (first, status, n, time, more = {}) => {
     const paid = more.payments ?? [pay(PRICE)];
-    return { id: uuid(), status, first, last: "ตัวอย่าง", phone: "0800000000", email: "sample@example.com", message: "", lang: "th", slip: 0, total: PRICE, by_hand: 0, payments: paid, refunds: [], day: n === null ? null : day(open(n)), time, in_calendar: 1, created_at: new Date(Date.now() - 5 * 864e5).toISOString(), ...more };
+    return { id: uuid(), status, first, last: "ตัวอย่าง", phone: "08000000" + String(++phones).padStart(2, "0"), email: "sample@example.com", message: "", lang: "th", slip: 0, total: PRICE, by_hand: 0, payments: paid, refunds: [], nudged: null, reminded: 0, day: n === null ? null : day(open(n)), time, in_calendar: 1, created_at: new Date(Date.now() - 5 * 864e5).toISOString(), ...more };
   };
   const bookings = [
     person("มะลิ", "confirmed", 1, "10:00", { message: "สะดวกคุยทางโทรศัพท์ช่วงเย็น" }),
@@ -21,7 +22,8 @@
     person("ปลา", "started", null, null, { payments: [], wants: { day: day(open(2)), time: "10:00" }, held: false }),
     person("ฟ้า", "cancelled", 6, "13:30", { refunds: [{ amount: PRICE, state: "requires_action", answer_by: day(40) }] }),
     person("ฝน", "cancelled", 7, "10:00", { refunds: [{ amount: PRICE, state: "failed", reason: "unknown" }] }),
-    person("แพร", "confirmed", null, null, { day: day(-6), time: "13:30" }),
+    person("แพร", "confirmed", null, null, { day: day(-6), time: "13:30", payments: [pay(PRICE, "card", 12)] }),
+    person("แพร", "confirmed", null, null, { day: day(-48), time: "10:00", phone: "0800000010", payments: [pay(PRICE, "promptpay", 55)], created_at: new Date(Date.now() - 56 * 864e5).toISOString() }),
   ];
   const sum = (list) => list.reduce((n, x) => n + x.amount, 0);
   const shown = ({ message, ...b }) => {
@@ -73,6 +75,50 @@
       };
     }),
   });
+  // Notes, money, emails and the website.
+  const notes = new Map([["0800000001", "มาโดยรถยนต์ ขอที่จอดรถ"], ["0800000003", "Call before arriving"]]);
+  const mailOn = { soon: true, balance: true };
+  const moneyRows = () =>
+    bookings.flatMap((b) => [
+      ...b.payments.map((x) => ({ ...x, kind: "in", state: "succeeded" })),
+      ...b.refunds.filter((r) => r.state !== "failed").map((r) => ({ ...r, kind: "back", method: b.payments.at(-1).method, at: r.at ?? new Date(Date.now() - 864e5).toISOString() })),
+    ].map((r) => ({ ...r, booking: b.id, first: b.first, last: b.last }))).sort((a, b) => a.at.localeCompare(b.at));
+  let form = structuredClone(demoStart.form);
+  const versions = [];
+  const publish = (next, restored) => {
+    form = structuredClone(next);
+    versions.unshift({ id: versions.length + 1, at: new Date().toISOString(), who: me.email, restored, form });
+    log(restored === null ? "site" : "site-back");
+  };
+  const sample = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420"><rect width="300" height="420" fill="#f3e8dc"/><rect x="24" y="40" width="190" height="70" rx="16" fill="#fff"/><rect x="24" y="126" width="230" height="110" rx="16" fill="#fff"/><text x="150" y="330" text-anchor="middle" font-size="26" fill="#5b3a4e">Sample</text></svg>');
+  const pictures = new Map([["review-one", sample], ["review-two", sample]]);
+  globalThis.demoPicture = (name) => pictures.get(name);
+  let reviews = [
+    { id: "review-one", kind: "review", allowed_at: day(-20), allowed_how: "line", shown: 1 },
+    { id: "review-two", kind: "review", allowed_at: null, allowed_how: null, shown: 0 },
+  ];
+  const aboutReview = (method, id, data) => {
+    const r = reviews.find((x) => x.id === id);
+    if (method === "DELETE") {
+      reviews = reviews.filter((x) => x !== r);
+      return log("review-erase");
+    }
+    if (data.allowed) {
+      if (data.allowed > day(0)) stop("permission");
+      Object.assign(r, { allowed_at: data.allowed, allowed_how: data.how });
+      log("review-allowed");
+    }
+    if (data.shown && !r.allowed_at) stop("permission");
+    r.shown = +data.shown;
+    log(data.shown ? "review-on" : "review-off");
+  };
+  const picture = (kind, file) => {
+    const id = uuid();
+    pictures.set(id, URL.createObjectURL(file));
+    if (kind === "review") reviews.push({ id, kind, allowed_at: null, allowed_how: null, shown: 0 });
+    log(kind + "-add");
+    return { id };
+  };
   const stop = (reason) => {
     throw new Error(reason);
   };
@@ -83,7 +129,36 @@
     "POST out": () => ({}),
     "POST out-everywhere": () => ({}),
     "GET security": () => ({ sessions, people, activity }),
-    "GET bookings": () => ({ bookings: bookings.map(shown), role: me.role, calendar: true, payment: "stripe", price: PRICE, keep: 30 }),
+    "GET bookings": () => ({ bookings: bookings.map(shown), role: me.role, calendar: true, payment: "stripe", price: form.price * 100, keep: 30, reminds: mailOn.soon }),
+    "GET clients": () => ({ notes: [...notes].map(([phone, note]) => ({ phone, note })), most: 200 }),
+    "PUT clients": ({ phone, note }) => {
+      note.trim() ? notes.set(phone, note.trim()) : notes.delete(phone);
+      log(note.trim() ? "note" : "note-off", null, bookings.findLast((b) => b.phone === phone));
+    },
+    "DELETE clients": ({ phone }) => {
+      for (const b of bookings.filter((x) => x.phone === phone)) one["DELETE "](b);
+      notes.delete(phone);
+    },
+    "GET money": ({ month }) => {
+      const rows = moneyRows();
+      const of = (kind, m) => sum(rows.filter((r) => r.kind === kind && r.at.slice(0, 7) === m));
+      const months = [...new Set(rows.map((r) => r.at.slice(0, 7)))].sort().reverse();
+      return { month, rows: rows.filter((r) => r.at.slice(0, 7) === month), kept: [], months: months.map((m) => ({ month: m, received: of("in", m), returned: of("back", m) })) };
+    },
+    "GET money/file": ({ from, to }) => (log("money-file", `${from} ${to}`), new Blob([""], { type: "text/csv" })),
+    "GET emails": () => ({ ready: true, on: mailOn, samples: demoStart.mails }),
+    "PUT emails": (on) => {
+      Object.assign(mailOn, on);
+      log("emails", JSON.stringify(on));
+    },
+    "POST emails/sample": () => ({}),
+    "GET site": () => ({ version: versions[0]?.id ?? 0, form, start: demoStart.form, versions, reviews, withSite: {}, hours: 24, stripe: true, live: false }),
+    "PUT site": ({ form: wanted }) => {
+      const { trouble, clean } = demoCheck(wanted, { live: false, pictures: [...pictures.keys(), ...demoStart.form.certificates.map((c) => c.picture)], year: new Date().getFullYear() });
+      if (trouble) stop(trouble);
+      publish(clean, null);
+    },
+    "POST site/restore": ({ id }) => publish(id ? versions.find((v) => v.id === id).form : demoStart.form, id),
     "GET calendar": plan,
     "GET times": () => ({ days: Array.from({ length: 367 }, (_, n) => ({ day: day(n), times: free(day(n)) })).filter((d) => d.times.length) }),
     "POST calendar/hours": (data) => {
@@ -117,11 +192,11 @@
       if (!d.first.trim()) stop("first");
       if (!d.last.trim()) stop("last");
       if (!/^0\d{8,9}$/.test(d.phone.replace(/[\s-]/g, ""))) stop("phone");
-      if (d.email ? !/^\S+@\S+\.\S+$/.test(d.email) : d.paid < PRICE) stop("email");
+      if (d.email ? !/^\S+@\S+\.\S+$/.test(d.email) : d.paid < form.price * 100) stop("email");
       if (!d.consent) stop("consent");
-      if (!(d.paid >= 0 && d.paid <= PRICE)) stop("amount");
+      if (!(d.paid >= 0 && d.paid <= form.price * 100)) stop("amount");
       if (!free(d.day).includes(d.time)) stop("taken");
-      const b = person(d.first, "confirmed", null, null, { id: d.attempt, last: d.last, phone: d.phone, email: d.email, lang: d.lang, day: d.day, time: d.time, by_hand: 1, created_at: new Date().toISOString(), payments: d.paid ? [pay(d.paid, "transfer")] : [] });
+      const b = person(d.first, "confirmed", null, null, { id: d.attempt, last: d.last, phone: d.phone, email: d.email, lang: d.lang, day: d.day, time: d.time, by_hand: 1, total: form.price * 100, created_at: new Date().toISOString(), payments: d.paid ? [pay(d.paid, "transfer")] : [] });
       bookings.push(b);
       log("add", `${d.day} ${d.time}`, b);
       return { id: b.id };
@@ -158,16 +233,20 @@
     },
   };
   globalThis.demoCall = async (method, path, data) => {
-    const [what, id, part = ""] = path.split("/");
+    const [plain, query] = path.split("?");
+    if (query && method === "GET") data = Object.fromEntries(new URLSearchParams(query));
+    const [what, id, part = ""] = plain.split("/");
     let answer;
     if (what === "bookings" && id) answer = one[`${method} ${part}`](bookings.find((b) => b.id === id), data);
+    else if (what === "site" && id === "pictures") answer = picture(part, data);
+    else if (what === "site" && id === "reviews") answer = aboutReview(method, part, data);
     else if (what === "sessions") {
       log("out-device", sessions.find((s) => s.id === id).name);
       sessions = sessions.filter((s) => s.id !== id);
     } else if (what === "calendar" && method === "DELETE") {
       off = off.filter((o) => o.id !== part);
       log("off-end");
-    } else answer = answers[`${method} ${path}`](data);
+    } else answer = answers[`${method} ${plain}`](data);
     return structuredClone(answer ?? { ok: true, calendar: true });
   };
 

@@ -124,6 +124,7 @@
       "เราได้รับสลิปของคุณแล้ว แต่เวลาที่เลือกไว้มีคนจองไปแล้ว เลือกเวลาใหม่ได้เลย ไม่ต้องจ่ายเพิ่ม",
       "We have your slip, but someone else took your time. Please choose another. There is nothing more to pay.",
     ],
+    price: ["ราคาบนเว็บเพิ่งเปลี่ยน โหลดหน้านี้ใหม่เพื่อดูราคาล่าสุดก่อนจอง", "The price has just changed. Reload this page to see the new one before you book."],
     "no-deposit": ["นัดนี้ใกล้เกินกว่าจะจ่ายมัดจำก่อน เลือกจ่ายเต็มจำนวน หรือเปลี่ยนเวลา", "This session is too soon for a deposit. Pay in full, or change the time."],
     changed: ["การจองนี้เพิ่งมีการเปลี่ยนแปลง กดอีกครั้ง", "This booking has just changed. Please press again."],
     calendar: ["ตอนนี้ดูเวลาว่างไม่ได้ อีกสักครู่กดอีกครั้ง", "We cannot see the free times right now. Press again in a moment."],
@@ -225,7 +226,7 @@
       for (const id of ["first", "last", "phone", "email", "message"]) details[id] = $(id).value;
       Object.assign(details, { day: ticket.day, time: ticket.time });
       if (ticket.id) await api.update(ticket, details);
-      else keep(await api.register(details));
+      else keep({ offer: $("price").dataset.offer, ...(await api.register({ ...details, offer: $("price").dataset.offer })) });
       keep({ name: `${details.first.trim()} ${details.last.trim()}`, email: details.email.trim() });
       go(2);
     });
@@ -262,11 +263,17 @@
     const at = new Date(ms + 7 * 3600e3).toISOString();
     return dayName(at.slice(0, 10), "long") + say(" เวลา ", " at ") + at.slice(11, 16);
   };
+  // Someone who has registered keeps the price they saw then, even if the page shows a new one now.
+  function showOffer() {
+    const [price, deposit] = (ticket?.offer ?? $("price").dataset.offer).split("/").map((n) => n * 100);
+    for (const el of document.querySelectorAll("[data-sum]")) el.textContent = baht(el.dataset.sum === "price" ? price : deposit);
+    return [price, deposit];
+  }
   const plan = () => document.querySelector("[name=plan]:checked")?.value;
   function offerPlans() {
     if (!$("plan")) return;
-    const { deposit, hours, price } = $("plan").dataset;
-    const due = Date.parse(`${ticket.day}T${ticket.time}:00+07:00`) - hours * 3600e3;
+    const [price, deposit] = showOffer();
+    const due = Date.parse(`${ticket.day}T${ticket.time}:00+07:00`) - $("plan").dataset.hours * 3600e3;
     const offered = deposit && due > Date.now();
     $("planDeposit").hidden = !offered;
     if (offered) $("planRest").textContent = say(`อีก ${baht(price - deposit)} จ่ายภายใน${clock(due)}`, `Then ${baht(price - deposit)} by ${clock(due)}`);
@@ -357,6 +364,7 @@
     go(1);
   };
   function drawDone() {
+    showOffer();
     $("doneTitle").textContent = moment();
     const { paid, receipt, owed } = ticket;
     $("doneText").textContent = paid

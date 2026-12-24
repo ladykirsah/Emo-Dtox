@@ -21,9 +21,9 @@ export async function hash(text) {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function body(request) {
+export async function body(request, most = 10_000) {
   if (!request.headers.get("Content-Type")?.startsWith("application/json")) throw new Refused(415, "json-only");
-  if (+(request.headers.get("Content-Length") ?? 1e9) > 10_000) throw new Refused(413, "too-long");
+  if (+(request.headers.get("Content-Length") ?? 1e9) > most) throw new Refused(413, "too-long");
   try {
     const data = await request.json();
     if (data && typeof data === "object") return data;
@@ -150,8 +150,21 @@ export async function note(env, subject, text) {
   }
 }
 
+// Money received and returned, one row each. A slip that the coach confirmed counts as the whole price.
+export const MONEY = `SELECT p.booking, p.id, 'in' AS kind, p.created_at AS at, p.amount, COALESCE(p.method, '') AS method, 'succeeded' AS state FROM payments p
+  UNION ALL SELECT r.booking, r.id, 'back', r.created_at, r.amount, COALESCE(p.method, ''), r.state FROM refunds r LEFT JOIN payments p ON p.id=r.payment WHERE r.state NOT IN ('failed', 'canceled')
+  UNION ALL SELECT b.id, b.id, 'in', b.created_at, b.total, 'slip', 'succeeded' FROM bookings b WHERE b.slip IS NOT NULL AND b.status='confirmed' AND b.payment IS NULL AND b.total IS NOT NULL`;
+export const MONTH = "strftime('%Y-%m', at, '+7 hours')";
+
+// The person goes. Only the month's sums of their money stay, without a name or a booking.
 export async function erase(env, rows) {
   const slips = rows.map((r) => r.slip).filter(Boolean);
   if (slips.length) await env.SLIPS.delete(slips);
-  if (rows.length) await env.DB.batch(rows.flatMap((r) => ["bookings WHERE id=?", "payments WHERE booking=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id))));
+  if (rows.length)
+    await env.DB.batch(
+      rows.flatMap((r) => [
+        env.DB.prepare(`INSERT INTO kept_money (month, kind, method, amount, count) SELECT ${MONTH}, kind, method, SUM(amount), COUNT(*) FROM (${MONEY}) WHERE booking=? GROUP BY 1, 2, 3 ON CONFLICT DO UPDATE SET amount=amount+excluded.amount, count=count+excluded.count`).bind(r.id),
+        ...["bookings WHERE id=?", "payments WHERE booking=?", "refunds WHERE booking=?"].map((what) => env.DB.prepare("DELETE FROM " + what).bind(r.id)),
+      ]),
+    );
 }

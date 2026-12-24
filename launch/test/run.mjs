@@ -8,7 +8,9 @@ import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
+import sharp from "sharp";
 import Stripe from "stripe";
+import { pieces } from "../src/live.js";
 import { openTimes, plannedTimes } from "../worker/times.js";
 import { depositFor, dueAt, ledger, reminder, share } from "../worker/terms.js";
 import { sourceOf } from "../worker/visits.js";
@@ -44,13 +46,13 @@ if (!existsSync("dist/index.html")) throw new Error("run npm run build first");
 
 // ---- The money rules on their own ----
 {
-  const deposit = { amount: 5000, balanceHoursBefore: 24 };
-  const row = { day: "2027-01-05", time: "10:00", total: 1590000, status: "confirmed", reminded: 0, created_at: "2026-12-24T00:00:00Z" };
+  const deposit = 24; // hours before the session that the rest is due
+  const row = { day: "2027-01-05", time: "10:00", total: 1590000, deposit: 500000, status: "confirmed", reminded: 0, created_at: "2026-12-24T00:00:00Z" };
   const due = Date.parse("2027-01-04T10:00:00+07:00");
   assert.equal(dueAt(row, deposit), due);
   assert.equal(depositFor(row, deposit, due - 1), 500000);
   assert.equal(depositFor(row, deposit, due), null, "too late for a deposit");
-  assert.equal(depositFor(row, null, due - 1), null);
+  assert.equal(depositFor({ ...row, deposit: 0 }, deposit, due - 1), null);
   const [first, second] = [{ id: "a", amount: 500000, method: "promptpay" }, { id: "b", amount: 1090000, method: "card" }];
   assert.deepEqual([ledger(row, [first], [], deposit)].map(({ paid, left, owed, due }) => [paid, left, owed, due]), [[500000, 500000, 1090000, due]]);
   const both = ledger(row, [first, second], [{ payment: "b", amount: 90000, state: "succeeded" }, { payment: "a", amount: 500000, state: "failed" }], deposit);
@@ -146,9 +148,11 @@ const mockUrl = `http://127.0.0.1:${mock.address().port}`;
 const work = await mkdtemp(tmpdir() + "/gentle-aura-");
 // The site under test is a copy, so that the payment setting can be changed for it.
 const copy = work + "/site";
-for (const part of ["worker", "migrations", "dist", "wrangler.jsonc"]) await cp(part, `${copy}/${part}`, { recursive: true });
+for (const part of ["worker", "src", "migrations", "dist", "wrangler.jsonc"]) await cp(part, `${copy}/${part}`, { recursive: true });
 await symlink(process.cwd() + "/node_modules", copy + "/node_modules");
 await writeFile(copy + "/site.json", JSON.stringify({ ...site, live: false, payment: byStripe ? "stripe" : "slip", url: "https://aura.example", deposit: { amount: 5000, balanceHoursBefore: 24 } }));
+// Emails are only written down on this machine. The tests read them in the server's own output.
+await writeFile(copy + "/wrangler.jsonc", (await readFile("wrangler.jsonc", "utf8")).replace('// "send_email": [{ "name": "EMAIL" }],', '"send_email": [{ "name": "EMAIL" }],'));
 const { privateKey } = await generateKeyPair("RS256", { extractable: true });
 const vars = {
   GOOGLE_ACCOUNT: JSON.stringify({ client_email: "site@example.com", private_key: await exportPKCS8(privateKey) }),
@@ -158,6 +162,7 @@ const vars = {
   TEAM_DOMAIN: mockUrl,
   POLICY_AUD: "test",
   OWNERS: "Coach@example.com",
+  NOTIFY_FROM: "hello@aura.example",
   STRIPE_KEY: "rk_test_pretend",
   STRIPE_WEBHOOK_SECRET: "whsec_pretend",
   STRIPE_API: mockUrl,
@@ -880,6 +885,168 @@ try {
     sql(`UPDATE visits SET day='2020-01-01'`);
     await fetch(base + "/cdn-cgi/handler/scheduled?cron=0+20+*+*+*");
     await until(() => sql("SELECT COUNT(*) AS n FROM visits UNION ALL SELECT COUNT(*) FROM marks").every((r) => r.n === 0), "old visits are still there");
+  });
+  // ---- One page per client, money, emails and website editing ----
+  await step("a client's practical note, file and erasing follow the phone number", async () => {
+    const who = { first: "โน้ต", last: "ทดสอบ", phone: "+66 81 555 0001" };
+    const ids = [];
+    for (const [email, phone] of [["one@example.com", who.phone], ["two@example.com", "081-555-0001"]]) {
+      const { data } = await byHand({ ...who, phone, email, ...(await soonest()) });
+      ids.push(data.id);
+    }
+    assert.equal((await api(staff, "PUT", "clients", { phone: "0815550001", note: "x".repeat(201) })).data.error, "note");
+    assert.equal((await api(staff, "PUT", "clients", { phone: "0800000009", note: "ไม่มีคนนี้" })).status, 404);
+    assert.equal((await api(staff, "PUT", "clients", { phone: "+66815550001", note: " จอดรถหน้าตึก " })).status, 200);
+    assert.deepEqual((await api(staff, "GET", "clients")).data.notes, [{ phone: "0815550001", note: "จอดรถหน้าตึก" }]);
+    const file = async (tail) => new TextDecoder().decode((await api(staff, "GET", `bookings/${ids[0]}/copy${tail}`)).data);
+    const [whole, one] = [await file("?all=1"), await file("")];
+    assert.ok(whole.includes("จอดรถหน้าตึก") && whole.includes("one@example.com") && whole.includes("two@example.com"));
+    assert.ok(!one.includes("two@example.com"), "another email may be another person");
+    assert.ok(!JSON.stringify((await api(staff, "GET", "security")).data.activity).includes("จอดรถ"), "the record never repeats the note");
+    const month = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
+    const total = async () => (await api(staff, "GET", "money?month=" + month)).data.months.find((m) => m.month === month);
+    const before = await total();
+    assert.equal((await api(staff, "DELETE", "clients", { phone: "0815550001" })).status, 200);
+    for (const id of ids) assert.ok(!(await listed(id)) && !eventOf(id));
+    assert.deepEqual((await api(staff, "GET", "clients")).data.notes, [], "the note goes with the person");
+    assert.deepEqual(await total(), before, "the month's sums stay right");
+    const kept = sql("SELECT * FROM kept_money");
+    assert.ok(kept.length && !/โน้ต|0815550001|example\.com/.test(JSON.stringify(kept)), "only sums are kept");
+  });
+  await step("money by month adds up, and the accountant's file is safe to open", async () => {
+    const month = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
+    const { data } = await byHand({ ...(await soonest()), first: "=HYPERLINK(1)", last: 'A "B", C', phone: "0815550002" });
+    await api(staff, "POST", `bookings/${data.id}/refund`, { amount: 100000, attempt: crypto.randomUUID() });
+    const { rows, kept, months } = (await api(staff, "GET", "money?month=" + month)).data;
+    const sum = (kind) => [...rows, ...kept].filter((r) => r.kind === kind).reduce((n, r) => n + r.amount, 0);
+    const now = months.find((m) => m.month === month);
+    assert.deepEqual([now.received, now.returned], [sum("in"), sum("back")]);
+    const mine = rows.filter((r) => r.booking === data.id).map((r) => [r.kind, r.amount, r.method]);
+    assert.deepEqual(mine, [["in", site.price * 100, "transfer"], ["back", 100000, "transfer"]]);
+    if (!byStripe) assert.ok(rows.some((r) => r.method === "slip") || !(await everyone()).some((b) => b.slip && b.status === "confirmed"));
+    const file = await api(staff, "GET", `money/file?from=${month}&to=${month}`);
+    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(file.data);
+    assert.ok(text.startsWith("\ufeff") && text.includes(`"'=HYPERLINK(1) A ""B"", C"`) && text.includes("-1000,"));
+    const lines = text.trim().split("\r\n").length - 1;
+    assert.equal(lines, rows.length + kept.length);
+    assert.equal((await api(staff, "GET", "money/file?from=2026-13&to=2026-14")).data.error, "month");
+    assert.equal((await ask("GET", "/admin/api/money")).status, 403);
+    assert.ok((await api(staff, "GET", "security")).data.activity.some((x) => x.what === "money-file"));
+  });
+  await step("the day before, one email goes out, once for each appointment, and it can be turned off", async () => {
+    const morning = () => fetch(base + "/cdn-cgi/handler/scheduled?cron=0+2+*+*+*");
+    const mails = () => (output.match(/"message":"reminded"[^\n]*/g) ?? []).length;
+    const day = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+    const { data } = await byHand({ ...(await soonest()), first: "พรุ่งนี้", phone: "0815550003", email: "tomorrow@example.com", paid: byStripe ? 500000 : site.price * 100 });
+    const { data: none } = await byHand({ ...(await soonest()), phone: "0815550004", ...(byStripe && { email: "none@example.com" }) });
+    sql(`UPDATE bookings SET day='${day(9)}', time=substr(id,1,5) WHERE day='${day(1)}'`);
+    sql(`UPDATE bookings SET day='${day(1)}', time='23:30' WHERE id='${data.id}'`);
+    sql(`UPDATE bookings SET day='${day(1)}', time='19:00', email='' WHERE id='${none.id}'`);
+    const seen = async (id) => sql(`SELECT nudged, reminded FROM bookings WHERE id='${id}'`)[0];
+    assert.equal((await api(staff, "PUT", "emails", { soon: false, balance: false })).status, 200);
+    await morning();
+    assert.equal((await seen(data.id)).nudged, null, "turned off");
+    assert.equal((await api(staff, "PUT", "emails", { soon: true, balance: true })).status, 200);
+    const start = mails();
+    await morning();
+    assert.equal((await seen(data.id)).nudged, `${day(1)} 23:30`, output.slice(-1500));
+    assert.equal((await seen(none.id)).nudged, null, "nobody without an email");
+    const after = mails();
+    assert.ok(after > start);
+    await morning();
+    assert.equal(mails(), after, "never twice");
+    if (byStripe) assert.ok((await seen(data.id)).reminded > 0, "one email for both the day and the money");
+    sql(`UPDATE bookings SET time='22:00' WHERE id='${data.id}'`);
+    await morning();
+    assert.equal((await seen(data.id)).nudged, `${day(1)} 22:00`, "a new time gets a new email");
+    const { data: about } = await api(staff, "GET", "emails");
+    assert.equal(about.ready, true);
+    assert.ok(about.samples.th.soon.text.includes("พรุ่งนี้") && about.samples.en.balance.text.includes("10,900 THB"));
+    assert.equal((await api(staff, "POST", "emails/sample", { kind: "soon", lang: "en" })).status, 200);
+    assert.equal((await api(staff, "PUT", "emails", { soon: "yes", balance: true })).data.error, "emails");
+    for (const id of [data.id, none.id]) await api(staff, "DELETE", "bookings/" + id);
+  });
+  await step("website editing: a new price reaches every page, and bookings already made keep theirs", async () => {
+    const page = async (path) => new TextDecoder().decode((await ask("GET", path)).data);
+    const original = await page("/");
+    const { data: before } = await api(staff, "GET", "site");
+    assert.equal(before.version, 0);
+    assert.ok(before.form.faq.length >= 10);
+    const [old] = await enrol();
+    const evil = `<img src=x onerror="alert(1)">{{price}}</script>$&`;
+    const form = structuredClone(before.form);
+    Object.assign(form, { price: 17500, deposit: { on: true, amount: 6000 } });
+    Object.assign(form.contact, { line: "@gentleaura", phone: "081 234 5678", instagram: "instagram.com/gentle.aura/", address: { th: "กรุงเทพฯ <b>", en: "Bangkok" } });
+    form.faq = [{ q: { th: "ราคาเท่าไร " + evil, en: "How much " + evil }, a: { th: "ราคา {price}", en: "It is {price}" } }, ...form.faq.slice(1)];
+    const put = (base, f) => api(staff, "PUT", "site", { base, form: f });
+    for (const [change, code] of [[{ price: 0 }, "price-number"], [{ deposit: { on: true, amount: 17500 } }, "deposit-number"], [{ contact: { ...form.contact, facebook: "javascript:alert(1)" } }, "contact-facebook"], [{ contact: { ...form.contact, line: '@a"b' } }, "contact-line"], [{ faq: [] }, "faq"], [{ certificates: [{ short: "x", picture: "../secret" }] }, "certificates"]])
+      assert.equal((await put(0, { ...form, ...change })).data.error, code);
+    assert.equal((await put(0, form)).status, 200);
+    assert.equal((await put(0, form)).data.error, "newer", "two people never undo each other");
+    for (const path of ["/", "/en/", "/terms", "/en/terms", "/privacy", ...(byStripe ? ["/bill"] : [])]) {
+      const reply = await ask("GET", path, { headers: { "If-None-Match": '"old"' } });
+      const html = new TextDecoder().decode(reply.data);
+      assert.equal(reply.status, 200);
+      assert.match(reply.headers.get("Content-Security-Policy") ?? "", /default-src 'none'/, path);
+      assert.ok(!/\{\{|data-en=/.test(html), "all filled in: " + path);
+      assert.ok(!html.includes("15,900"), "no old price: " + path);
+      assert.ok(!html.includes("<img src=x") && !html.includes("กรุงเทพฯ <b>"), "typed text stays text: " + path);
+    }
+    const [th, en] = [await page("/"), await page("/en/")];
+    assert.ok(th.includes("17,500 บาท") && th.includes("ราคา 17,500 บาท") && en.includes("It is 17,500 THB") && th.includes('data-offer="17500/' + (byStripe ? 6000 : 0)) && th.includes("https://www.instagram.com/gentle.aura/".replace("www.", "")));
+    // The copy of the facts for search engines, which only a site with an address has.
+    const { graph } = pieces({ ...site, url: "https://aura.example", ...(await api(staff, "GET", "site")).data.form, coach: { certificates: [] }, reviews: [] }, "en", { icons: ["", "", "", ""], pictures: {} });
+    const inside = graph.slice(graph.indexOf(">") + 1, graph.lastIndexOf("</script>"));
+    assert.ok(!inside.includes("<"), "nothing typed can end the script");
+    const facts = JSON.parse(inside)["@graph"];
+    assert.equal(facts.find((x) => x["@type"] === "Service").offers.price, "17500");
+    assert.ok(facts.find((x) => x["@type"] === "FAQPage").mainEntity[0].name.startsWith('How much <img src=x onerror="alert(1)">'));
+    assert.ok((await page("/terms")).includes("17,500"));
+    // The server charges the new price, and someone who saw the old one is told first.
+    assert.equal((await ask("POST", "/api/bookings", { body: { ...other(), ...(await soonest()), offer: "15900/5000" } })).data.error, "price");
+    const [fresh] = await enrol({ ...other(), offer: "17500/" + (byStripe ? 6000 : 0) });
+    assert.equal((await listed(fresh.id)).total, 1750000);
+    assert.equal((await listed(old.id)).total, site.price * 100);
+    if (byStripe) {
+      assert.equal(pageOf((await pay(old, "deposit")).data.url).amount_total, 500000, "the deposit they were offered");
+      assert.equal(pageOf((await pay(fresh, "deposit")).data.url).amount_total, 600000);
+    }
+    // Earlier versions.
+    assert.equal((await api(staff, "POST", "site/restore", { base: 1, id: 0 })).status, 200);
+    assert.equal(await page("/"), original, "the starting page is back exactly");
+    const { data: now } = await api(staff, "GET", "site");
+    assert.deepEqual([now.version, now.form.price, now.versions.map((v) => [v.id, v.restored, v.form.price])], [2, site.price, [[2, 0, site.price], [1, null, 17500]]]);
+    assert.equal((await ask("GET", "/live/start.json")).status, 404, "the server's own copies are not public");
+    assert.ok(!(await api(staff, "GET", "security")).data.activity.some((x) => JSON.stringify(x).includes("onerror")));
+    for (const b of [old, fresh]) await api(staff, "DELETE", "bookings/" + b.id);
+  });
+  await step("a review shows only with the client's permission, and is gone at once when taken back", async () => {
+    const photo = new Uint8Array(await sharp({ create: { width: 40, height: 60, channels: 3, background: "#abc" } }).jpeg().toBuffer());
+    const page = async () => new TextDecoder().decode((await ask("GET", "/")).data);
+    const post = (kind, body) => ask("POST", "/admin/api/site/pictures/" + kind, { ...staff, body });
+    assert.equal((await post("review", picture)).data.error, "picture-type", "not a real picture");
+    const { data } = await post("review", photo);
+    const open = () => ask("GET", "/pictures/" + data.id);
+    const set = (body) => api(staff, "POST", "site/reviews/" + data.id, body);
+    assert.equal((await open()).status, 404);
+    assert.equal((await set({ shown: true })).data.error, "permission");
+    assert.equal((await set({ allowed: "2999-01-01", how: "line", shown: true })).data.error, "permission");
+    assert.equal((await set({ allowed: "2026-12-01", how: "line", shown: true })).status, 200);
+    assert.ok((await page()).includes("/pictures/" + data.id));
+    const shown = await open();
+    assert.deepEqual([shown.status, shown.headers.get("Content-Type"), shown.data.byteLength], [200, "image/jpeg", photo.byteLength]);
+    assert.equal((await set({ shown: false })).status, 200);
+    assert.ok(!(await page()).includes(data.id));
+    assert.equal((await open()).status, 404);
+    assert.equal((await api(staff, "DELETE", "site/reviews/" + data.id)).status, 200);
+    assert.equal((await ask("GET", "/admin/api/site/pictures/" + data.id, staff)).status, 404);
+    // Certificates belong to a version of the site.
+    const { data: paper } = await post("certificate", photo);
+    const { version, form } = (await api(staff, "GET", "site")).data;
+    const more = { ...form, certificates: [...form.certificates, { title: "New Paper", by: "An Academy", year: 2026, picture: paper.id }] };
+    assert.equal((await api(staff, "PUT", "site", { base: version, form: more })).status, 200);
+    assert.ok((await page()).includes("/pictures/" + paper.id));
+    assert.equal((await api(staff, "POST", "site/restore", { base: version + 1, id: 0 })).status, 200);
   });
   await step("deleting a person removes the record, the slip and the event", async () => {
     const { data } = await ask("GET", "/admin/api/bookings", staff);

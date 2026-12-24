@@ -42,7 +42,7 @@ aside :focus-visible{outline-color:var(--gold);outline-offset:-2px}
 .next .acts{margin-top:.8rem}
 .rows li{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;align-items:center;padding:.7rem 0;border-top:1px solid var(--line)}
 .rows li:last-child{border-bottom:1px solid var(--line)}
-.rows li>div{flex:1 1 13rem;overflow-wrap:anywhere}
+.rows li>div{flex:1 1 9rem;overflow-wrap:anywhere}
 .rows small{display:block;font-size:.9375rem;line-height:1.5}
 section>.rows{margin-top:.75rem}
 .halves .rows{margin-top:0}
@@ -96,6 +96,36 @@ section>.rows{margin-top:.75rem}
 .sheet .slip{display:block;max-width:100%;max-height:65vh;margin:auto}
 #toast{position:fixed;z-index:9;left:50%;bottom:1.25rem;width:max-content;max-width:min(34rem,100% - 2rem);padding:.75rem 1.25rem;border-radius:.5rem;background:var(--plum);color:#fff;transform:translateX(-50%);box-shadow:0 .3rem 1.4rem #33142a55}
 
+.sums{display:grid;gap:.35rem;width:100%;max-width:26rem;margin:0}
+.sums>div{display:flex;justify-content:space-between;gap:1rem}
+.sums :is(dt,dd){margin:0}
+.sums dd,.amount{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sums .total{padding-top:.45rem;border-top:1px solid var(--line);color:var(--ink);font-size:1.125rem}
+
+.edit{display:grid;gap:1.1rem;justify-items:start}
+.edit>.rows{width:100%;margin:0}
+.edit>.field{width:100%;max-width:30rem}
+.edit .field::after,.sheet .field::after{content:none}
+.edit .field label{margin:0;position:static;display:block;color:var(--ink);line-height:1.6;pointer-events:auto;transform:none!important}
+.edit .field input{display:block;width:100%;height:2.9rem;margin:.25rem 0 0;padding:0 .8rem;border:1px solid #8f7763;border-radius:.4rem;background:#fff;color:var(--ink);font:400 1rem/1.6 var(--sans)}
+.field[hidden]{display:none}
+.rows .acts{margin:0}
+.rows .check{margin:0}
+.rows>li>a{display:inline-flex;align-items:center;min-height:2.75rem}
+.person{display:grid;gap:.35rem;justify-items:start}
+.person a{margin-right:.9rem}
+.desk main>details{border:0;padding:0;margin:0}
+.desk main>details>summary{width:max-content;max-width:100%;min-height:2.75rem;padding:.55rem 0;color:var(--ink);font:400 1rem/1.6 var(--sans);cursor:pointer}
+.thumb{flex:none;display:grid;place-items:center;width:5.5rem;height:4rem;border:1px solid var(--line);border-radius:.3rem;background:var(--sand);object-fit:cover;object-position:top;font-size:.875rem;text-align:center}
+.thumb.tall{height:7rem}
+.sheet input[type=file]{height:auto!important;padding:.6rem .8rem!important}
+.changes{display:grid;gap:.4rem;margin:0;padding:0 0 0 1.1rem;list-style:disc;color:var(--ink);overflow-wrap:anywhere}
+.draft-bar{position:sticky;z-index:5;bottom:1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;align-items:center;padding:.8rem 1.2rem;border:1px solid var(--gold-deep);border-radius:.5rem;background:var(--cream);color:var(--ink);box-shadow:0 .3rem 1.4rem #33142a33}
+.draft-bar[hidden]{display:none}
+.desk:has(.draft-bar:not([hidden])) #toast{bottom:8.5rem}
+.draft-bar span{flex:1 1 14rem}
+.halves .said{width:100%}
+
 /* The preview only */
 .desk main.door{display:grid;align-content:center;justify-content:center;max-width:none;justify-items:center;gap:1rem;min-height:100vh;padding:1.5rem;grid-area:1/1/-1/-1;background:var(--plum);color:#f0dfd3;text-align:center}
 .door h1{color:#fff}
@@ -109,7 +139,8 @@ section>.rows{margin-top:.75rem}
   .foot small{display:none}
   .foot button{white-space:nowrap}
   .desk nav{grid-column:1/-1;flex-direction:row;margin:.35rem -.9rem 0;padding:0 .5rem .4rem;overflow-x:auto;scrollbar-width:none}
-  .desk nav a{flex:none}
+  .desk nav a{flex:none;padding-inline:.55rem}
+  .rows li{column-gap:.8rem}
   .desk main{padding-top:1.5rem;gap:1.6rem}
   .desk h1{font-size:1.6rem}
   .agenda li{grid-template-columns:minmax(0,1fr)}

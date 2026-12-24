@@ -1,9 +1,10 @@
 import Stripe from "stripe";
 import site from "../site.json";
+import { byStripe, HOURS } from "./live.js";
 import { ledger } from "./terms.js";
 
 // Clients pay on Stripe's own page, so card and bank details never reach this site.
-export const byStripe = site.payment === "stripe";
+export { byStripe };
 
 export function stripe(env) {
   if (!env.STRIPE_KEY) throw new Error("STRIPE_KEY is not set");
@@ -36,7 +37,7 @@ async function record(env, session) {
 
 export async function moneyOf(env, row) {
   const [payments, refunds] = await env.DB.batch(["payments", "refunds"].map((what) => env.DB.prepare(`SELECT * FROM ${what} WHERE booking=? ORDER BY created_at`).bind(row.id)));
-  return { ...ledger(row, payments.results, refunds.results, site.deposit), refunds: refunds.results };
+  return { ...ledger(row, payments.results, refunds.results, HOURS), refunds: refunds.results };
 }
 
 const look = (env, id) => stripe(env).checkout.sessions.retrieve(id, { expand: ["payment_intent.latest_charge"] });

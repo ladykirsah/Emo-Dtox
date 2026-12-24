@@ -28,8 +28,16 @@
   let data; // the booking list
   let plan; // the calendar
 
+  let notes = new Map(); // phone -> the practical note about that person
+  const digits = (phone) => phone.replace(/[^\d+]/g, "").replace(/^\+?66/, "0");
+  const noteOf = (b) => notes.get(digits(b.phone));
+
   const late = (done) => (done?.calendar === false && data.calendar ? t(" แต่ปฏิทิน Google ยังไม่อัปเดต ระบบจะลองใหม่คืนนี้", " Google Calendar is not updated yet. The site tries again tonight.") : "");
-  const fetchBookings = async () => (data = await call("GET", "bookings"));
+  const fetchBookings = async () => {
+    const [list, people] = await Promise.all([call("GET", "bookings"), call("GET", "clients")]);
+    data = list;
+    notes = new Map(people.notes.map((x) => [x.phone, x.note]));
+  };
   const isNext = (b) => b.status === "confirmed" && b.day && starts(b) + 3 * 3600e3 > Date.now();
 
   // ---- Messages the coach copies into LINE. They never mention feelings or what the client wrote. ----
@@ -143,9 +151,9 @@
       danger: true,
       go: async () => after(t("ยกเลิกแล้ว", "Cancelled."), await call("POST", "bookings/" + b.id, { status: "cancelled" })),
     });
-  const eraseClient = (b) =>
+  const eraseBooking = (b) =>
     sheet({
-      title: t("ลบข้อมูลของคนนี้ถาวรไหม", "Erase this client for good?"),
+      title: t("ลบการจองนี้ถาวรไหม", "Erase this booking for good?"),
       body: [p(name(b)), p(t("ชื่อ เบอร์ อีเมล ข้อความ นัด และรายการจ่ายเงินของการจองนี้จะหายไป กู้คืนไม่ได้", "The name, phone, email, message, appointment and payments of this booking go. They cannot be brought back.")), b.payments.some((x) => x.method === "transfer") && p(t("รายการโอนเงินมีเก็บไว้ที่นี่ที่เดียว ดาวน์โหลดข้อมูลไว้ก่อนถ้าต้องใช้ทำบัญชี", "Bank transfers are written down only here. Download a copy first if you need it for your accounts."), "tbc"), b.left > 0 && p(t("หลังลบแล้ว จะคืนเงินได้ใน Stripe เท่านั้น", "After this, refunds can only be made in Stripe."), "tbc")],
       act: t("ลบถาวร", "Erase for good"),
       close: t("ไม่ลบ", "Keep it"),
@@ -156,15 +164,16 @@
     const { message } = await call("GET", `bookings/${b.id}/message`);
     sheet({ title: t(`${b.first}เขียนไว้ว่า`, `${b.first} wrote`), body: [p(message || t("ลบไปแล้ว", "Already erased"), "said"), p(t(`คุณเห็นคนเดียว การเปิดอ่านถูกจดไว้ และข้อความจะลบเองหลังวันนัด ${data.keep} วัน`, `Only you can see this. Opening it is written down, and it is erased ${data.keep} days after the session.`), "small")] });
   };
-  async function copyOf(b) {
-    const file = await call("GET", `bookings/${b.id}/copy`);
+  async function copyOf(b, all) {
+    const file = await call("GET", `bookings/${b.id}/copy${all ? "?all=1" : ""}`);
     if (desk.demo) return tell(t("ของจริงจะได้ไฟล์ข้อมูลของลูกค้าคนนี้", "The real one gives you a file with this client's data."));
     const link = el("a", { href: URL.createObjectURL(file), download: `gentle-aura-${b.id.slice(0, 8)}.txt` });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60e3);
     tell(t("ดาวน์โหลดแล้ว ส่งให้ลูกค้าคนนี้เท่านั้น แล้วลบไฟล์ออกจากเครื่อง", "Downloaded. Send it only to this client, then delete the file from your device."));
   }
-  async function add() {
+  // `client` is a booking of someone who comes again.
+  async function add(client) {
     const times = await timePicker();
     if (!times) return noTimes();
     const attempt = crypto.randomUUID();
@@ -176,6 +185,7 @@
     const part = field(t("เงินที่เข้าบัญชีแล้ว (บาท)", "Money in your account (THB)"), sum);
     (paid.onchange = () => (part.hidden = paid.value !== "part"))();
     const consent = el("input", { type: "checkbox" });
+    if (client) [first.value, last.value, phone.value, email.value, lang.value] = [client.first, client.last, client.phone, client.email, client.lang];
     sheet({
       title: t("เพิ่มการจอง", "Add a booking"),
       body: [
@@ -224,17 +234,30 @@
     Promise.resolve(run()).catch((error) => tell(why(error))).finally(() => (node.disabled = false));
   });
   const safeName = (id) => "b-" + id;
-  function card(b) {
+  // `shared`: several people use this phone number, so each booking says whose it is and is copied or erased by itself.
+  function card(b, shared) {
     const alive = ["paid", "booked", "confirmed"].includes(b.status);
     const how = { transfer: t("โอนเงิน", "bank transfer"), promptpay: "PromptPay", card: t("บัตร", "card") };
+    const past = b.status === "confirmed" && !isNext(b);
+    const line = alive && Object.values(words).some(([, fits]) => fits(b));
+    const change = alive && act(b.day ? t("เปลี่ยนเวลา", "Change time") : t("เลือกเวลาให้", "Choose a time"), "quiet", () => move(b));
+    const more = [
+      past && change,
+      (b.owed > 0 || (b.status === "started" && data.payment === "stripe")) && act(t("ลูกค้าโอนเงินให้แล้ว", "Paid by transfer"), "quiet", () => gotTransfer(b)),
+      b.left > 0 && act(t("คืนเงิน", "Refund"), "quiet", () => refund(b)),
+      b.status !== "cancelled" && act(t("ยกเลิกการจอง", "Cancel booking"), "quiet", () => cancel(b)),
+      shared && act(t("ดาวน์โหลดข้อมูลให้ลูกค้า", "Download their data"), "quiet", () => copyOf(b)),
+      shared && act(t("ลบการจองนี้", "Erase this booking"), "quiet", () => eraseBooking(b)),
+    ].filter(Boolean);
     return el(
       "li",
       { id: safeName(b.id) },
-      el("div", { className: "head" }, el("h3", { textContent: name(b) }), el("span", { className: "state " + b.status, textContent: states()[b.status] })),
-      b.day && p(when(b), "at"),
+      el("div", { className: "head" }, el("h3", { textContent: b.day ? when(b) : t("ยังไม่มีเวลานัด", "No time yet") }), el("span", { className: "state " + b.status, textContent: past ? t("ผ่านไปแล้ว", "Past") : states()[b.status] })),
+      shared && p(name(b)),
       b.wants && p(when(b.wants) + (b.held ? t(" กันเวลาไว้ให้ระหว่างชำระเงิน", ", held while they pay") : t(" หมดเวลาที่กันไว้แล้ว คนอื่นจองได้", ", no longer held"))),
       alive && data.calendar && !b.in_calendar && p(t("ยังไม่ขึ้นในปฏิทิน Google ระบบจะลองใหม่คืนนี้", "Not in Google Calendar yet. The site tries again tonight."), "tbc"),
-      el("p", {}, el("a", { href: "tel:" + b.phone, textContent: b.phone }), b.email && [" ", el("a", { href: "mailto:" + b.email, textContent: b.email })]),
+      alive && b.nudged === `${b.day} ${b.time}` && p(t("ส่งอีเมลเตือนนัดแล้ว", "Reminder of the session emailed")),
+      b.owed > 0 && b.reminded > 0 && p(t("ส่งอีเมลเตือนยอดค้างแล้ว", "Reminder of the balance emailed")),
       b.payments.map((x, i) => el("p", {}, t("จ่าย", "Paid: ") + `${payName(b, i)} ${baht(x.amount)}` + (how[x.method] ? ` (${how[x.method]})` : "") + " ", x.method !== "transfer" && el("a", { href: globalThis.demoReceipt?.(b, i) ?? `/admin/api/bookings/${b.id}/receipt?payment=${x.id}`, target: desk.demo ? "" : "_blank", rel: "noopener", textContent: t("เปิดบิล", "Open bill") }))),
       b.owed > 0 && p(t(`ค้าง ${baht(b.owed)}`, `Owes ${baht(b.owed)}`) + t(" ", ", ") + due(b), "tbc"),
       b.status === "cancelled" && b.paid > 0 && !b.refunds.length && p(t("ยังไม่ได้คืนเงิน", "Not refunded")),
@@ -243,81 +266,26 @@
         "div",
         { className: "acts" },
         b.status === "booked" && act(t("ได้รับเงินแล้ว ยืนยันนัด", "Money received, confirm"), "btn small", async () => after(t("ยืนยันแล้ว อย่าลืมบอกลูกค้า", "Confirmed. Remember to tell the client."), await call("POST", "bookings/" + b.id, { status: "confirmed" }))),
-        alive && Object.values(words).some(([, fits]) => fits(b)) && act(t("ข้อความ LINE", "LINE message"), "btn small", () => message(b, b.status === "paid" ? "pick" : b.owed && !b.paid ? "pay" : "sure")),
-        alive && act(b.day ? t("เปลี่ยนเวลา", "Change time") : t("เลือกเวลาให้", "Choose a time"), "quiet", () => move(b)),
+        line && act(t("ข้อความ LINE", "LINE message"), past ? "quiet" : "btn small", () => message(b, b.status === "paid" ? "pick" : past ? "bill" : b.owed && !b.paid ? "pay" : "sure")),
+        !past && change,
         b.said ? act(t("อ่านข้อความจากลูกค้า", "Read their message"), "quiet", () => read(b)) : null,
         b.slip ? act(t("ดูสลิป", "See slip"), "quiet", () => sheet({ title: t("สลิป", "Slip"), body: [el("img", { className: "slip", alt: t("สลิปโอนเงิน", "Transfer slip"), src: globalThis.demoSlip?.(b.id) ?? `/admin/api/bookings/${b.id}/slip` })] })) : null,
       ),
-      el(
-        "details",
-        {},
-        el("summary", { textContent: t("เพิ่มเติม", "More") }),
-        el(
-          "div",
-          { className: "acts" },
-          (b.owed > 0 || (b.status === "started" && data.payment === "stripe")) && act(t("ลูกค้าโอนเงินให้แล้ว", "Paid by transfer"), "quiet", () => gotTransfer(b)),
-          b.left > 0 && act(t("คืนเงิน", "Refund"), "quiet", () => refund(b)),
-          b.status !== "cancelled" && act(t("ยกเลิกการจอง", "Cancel booking"), "quiet", () => cancel(b)),
-          act(t("ดาวน์โหลดข้อมูลให้ลูกค้า", "Download their data"), "quiet", () => copyOf(b)),
-          act(t("ลบข้อมูล", "Erase"), "quiet", () => eraseClient(b)),
-        ),
-      ),
+      more.length > 0 && el("details", {}, el("summary", { textContent: t("เพิ่มเติม", "More") }), el("div", { className: "acts" }, more)),
     );
   }
 
-  // ---- Bookings ----
-  const groups = [
-    ["check", ["รอตรวจสลิป", "Slips to check"], (b) => b.status === "booked", () => data.payment === "slip"],
-    ["next", ["นัดที่จะถึง", "Coming up"], isNext, () => true],
-    ["owing", ["ค้างจ่าย", "Owes money"], (b) => b.status === "confirmed" && b.owed > 0, () => true],
-    ["wait", ["ต้องเลือกเวลาใหม่", "Needs a time"], (b) => b.status === "paid"],
-    ["half", ["ยังไม่ชำระ", "Not paid"], (b) => b.status === "started", () => true],
-    ["back", ["คืนเงิน", "Refunds"], (b) => b.refunds.length || (b.status === "cancelled" && b.left > 0)],
-    ["past", ["ผ่านไปแล้ว", "Past"], (b) => b.status === "confirmed" && b.day && !isNext(b), () => true],
-    ["off", ["ยกเลิก", "Cancelled"], (b) => b.status === "cancelled", () => true],
-  ];
-  let open = "next";
-  let search = "";
-  function bookingsPage() {
-    const shown = groups.filter(([, , has, always]) => always?.() || data.bookings.some(has));
-    if (!shown.some(([key]) => key === open)) open = "next";
-    const list = el("ul", { className: "cards" });
-    const tabs = el("div", { className: "tabs", role: "group", ariaLabel: t("เลือกรายการที่จะดู", "Choose what to see") });
-    const fill = () => {
-      const word = search.trim().toLowerCase();
-      const digits = word.replace(/\D/g, "");
-      const has = word ? (b) => name(b).toLowerCase().includes(word) || b.email.toLowerCase().includes(word) || (digits.length > 2 && b.phone.includes(digits)) : shown.find(([key]) => key === open)[2];
-      const back = !word && ["past", "off", "half"].includes(open) ? -1 : 1;
-      const found = data.bookings.filter(has).sort((a, b) => back * ((a.day ?? "") + a.time).localeCompare((b.day ?? "") + b.time));
-      tabs.hidden = !!word;
-      list.replaceChildren(...(found.length ? found.map(card) : [el("li", {}, p(word ? t("ไม่พบ", "Nothing found") : t("ไม่มีรายการ", "Nothing here")))]));
-    };
-    tabs.append(...shown.map(([key, label, has]) => {
-      const node = button(`${t(...label)} ${data.bookings.filter(has).length}`, "", () => {
-        open = key;
-        for (const other of tabs.children) other.ariaPressed = String(other === node);
-        fill();
-      });
-      node.ariaPressed = String(key === open);
-      return node;
-    }));
-    const find = el("input", { type: "search", id: "find", value: search, placeholder: t("ค้นหาชื่อ เบอร์ หรืออีเมล", "Find a name, phone or email"), ariaLabel: t("ค้นหา", "Find") });
-    find.oninput = () => {
-      search = find.value;
-      fill();
-    };
-    fill();
-    return [top(t("การจอง", "Bookings"), act(t("เพิ่มการจอง", "Add a booking"), "btn small", () => add())), find, tabs, list];
-  }
   const top = (title, ...more) => el("div", { className: "top" }, el("h1", { textContent: title }), more);
+  // A booking lives on the page of its client.
   const goTo = (b) => {
-    search = "";
-    open = groups.find(([key, , has]) => key !== "owing" && has(b))?.[0] ?? "next";
-    location.hash === "#bookings" ? show() : (location.hash = "bookings");
+    if (!b?.id) return;
     goTo.id = b.id;
+    desk.openClient(b);
   };
 
   // ---- Today ----
+  // Who still has to be reminded by hand of a session tomorrow.
+  const remind = (b) => (b.day !== today(1) ? "" : b.nudged === `${b.day} ${b.time}` ? t("ส่งอีเมลเตือนแล้ว", "reminder emailed") : data.reminds && b.email ? t("อีเมลเตือนจะส่งตอน 9 โมงเช้า", "a reminder email goes at 9 in the morning") : t("อย่าลืมเตือนทาง LINE", "remember to remind them on LINE"));
   function todayPage() {
     const next = data.bookings.filter(isNext).sort((a, b) => starts(a) - starts(b));
     const [first, ...others] = next;
@@ -337,11 +305,11 @@
         "div",
         { className: "halves" },
         first
-          ? el("section", { className: "next" }, p(soon), el("h2", { textContent: `${first.time} ${name(first)}` }), p(first.day === today() ? "" : say(first.day)), p(first.owed ? t(`ค้าง ${baht(first.owed)}`, `Owes ${baht(first.owed)}`) : t("จ่ายครบแล้ว", "Paid in full")), el("div", { className: "acts" }, act(t("เปิดการจอง", "Open booking"), "btn small", () => goTo(first)), act(t("ข้อความ LINE", "LINE message"), "quiet", () => message(first, "soon"))))
+          ? el("section", { className: "next" }, p(soon), el("h2", { textContent: `${first.time} ${name(first)}` }), p(first.day === today() ? "" : say(first.day)), p(first.owed ? t(`ค้าง ${baht(first.owed)}`, `Owes ${baht(first.owed)}`) : t("จ่ายครบแล้ว", "Paid in full")), remind(first) && p(remind(first).replace(/^./, (x) => x.toUpperCase())), noteOf(first) && p(t("บันทึก: ", "Note: ") + noteOf(first)), el("div", { className: "acts" }, act(t("เปิดการจอง", "Open booking"), "btn small", () => goTo(first)), act(t("ข้อความ LINE", "LINE message"), "quiet", () => message(first, "soon"))))
           : el("section", { className: "next" }, el("h2", { textContent: t("ยังไม่มีนัด", "No sessions yet") }), p(t("เมื่อมีคนจอง นัดจะขึ้นที่นี่", "When someone books, it appears here."))),
         el("section", {}, el("h2", { textContent: t("รอคุณจัดการ", "Needs you") }), jobs.length ? el("ul", { className: "rows" }, jobs) : p(t("ไม่มีอะไรค้าง", "Nothing is waiting."))),
       ),
-      others.length > 0 && el("section", {}, el("h2", { textContent: t("นัดต่อไป", "After that") }), el("ul", { className: "rows" }, others.slice(0, 6).map((b) => el("li", {}, el("div", {}, el("b", { textContent: name(b) }), el("small", { textContent: when(b) + (b.owed ? t(`, ค้าง ${baht(b.owed)}`, `, owes ${baht(b.owed)}`) : "") })), act(t("เปิด", "Open"), "quiet", () => goTo(b)))))),
+      others.length > 0 && el("section", {}, el("h2", { textContent: t("นัดต่อไป", "After that") }), el("ul", { className: "rows" }, others.slice(0, 6).map((b) => el("li", {}, el("div", {}, el("b", { textContent: name(b) }), el("small", { textContent: [when(b), b.owed && t(`ค้าง ${baht(b.owed)}`, `owes ${baht(b.owed)}`), remind(b)].filter(Boolean).join(", ") })), act(t("เปิด", "Open"), "quiet", () => goTo(b)))))),
       !data.calendar && p(t("ยังไม่ได้เชื่อม Google Calendar", "Google Calendar is not connected."), "tbc"),
     ];
   }
@@ -357,7 +325,7 @@
     };
     const slot = (day, x) => {
       const node = act("", "slot-" + x.state, async () => {
-        if (x.state === "booked") return goTo(data.bookings.find((b) => b.id === x.booking) ?? {});
+        if (x.state === "booked") return goTo(data.bookings.find((b) => b.id === x.booking));
         const open = x.state === "closed";
         await call("POST", "calendar/slot", { day: day.day, time: x.time, open });
         await redraw(open ? t(`เปิด ${say(day.day)} ${x.time} แล้ว`, `Opened ${say(day.day)}, ${x.time}`) : t(`ปิด ${say(day.day)} ${x.time} แล้ว กดอีกครั้งเพื่อเปิด`, `Closed ${say(day.day)}, ${x.time}. Press again to open it.`));
@@ -444,7 +412,7 @@
     ];
   }
 
-  // ---- Security ----
+  // ---- Settings: emails, devices, people and what happened ----
   let safety;
   const did = () => ({
     in: t("เข้าสู่ระบบ", "signed in"),
@@ -469,20 +437,38 @@
     "slot-open": t("เปิดเวลา", "opened a time"),
     "slot-close": t("ปิดเวลา", "closed a time"),
     off: t("เพิ่มวันหยุด", "added days off"),
+    note: t("แก้บันทึกเรื่องทั่วไปของ", "changed the practical note for"),
+    "note-off": t("ลบบันทึกเรื่องทั่วไปของ", "removed the practical note for"),
+    "money-file": t("ดาวน์โหลดไฟล์บัญชี", "downloaded the accountant's file"),
+    site: t("แก้ไขเว็บ", "changed the website"),
+    "site-back": t("นำเว็บเวอร์ชันเดิมกลับมา", "brought back an earlier version of the website"),
+    "certificate-add": t("เพิ่มรูปใบรับรอง", "added a certificate picture"),
+    "review-add": t("เพิ่มรูปรีวิว", "added a review picture"),
+    "review-allowed": t("บันทึกว่าลูกค้าอนุญาตรีวิว", "saved a client's permission for a review"),
+    "review-on": t("แสดงรีวิวบนเว็บ", "showed a review on the website"),
+    "review-off": t("เอารีวิวออกจากเว็บ", "took a review off the website"),
+    "review-erase": t("ลบรีวิว", "erased a review"),
+    emails: t("ตั้งค่าอีเมลอัตโนมัติ", "changed the automatic emails"),
     "off-end": t("เอาวันหยุดออก", "removed days off"),
   });
   function line(a) {
     const whose = a.first ? ` ${a.first} ${a.last}` : a.booking && a.what !== "erase" ? t(" (ลบข้อมูลไปแล้ว)", " (since erased)") : "";
     let more = a.detail ?? "";
     if (["paid", "refund", "refund-part"].includes(a.what)) more = baht(+more);
+    if (a.what === "emails") {
+      const { soon, balance } = JSON.parse(more);
+      const state = (on) => (on ? t("เปิด", "on") : t("ปิด", "off"));
+      more = t(`ก่อนวันนัด ${state(soon)}, ยอดค้าง ${state(balance)}`, `day before ${state(soon)}, balance ${state(balance)}`);
+    }
     if (a.what === "hours") {
       const { openDays, times } = JSON.parse(more);
       more = t(`${openDays.length} วันต่อสัปดาห์ `, `${openDays.length} days a week, `) + times.join(", ");
     }
-    if (/^\d{4}-/.test(more)) more = more.replace(/\d{4}-\d\d-\d\d/g, (day) => say(day, desk.lang, { weekday: undefined })).replace(/(:\d\d) (?=\d)/, "$1, ");
+    if (a.what === "money-file") more = more.replace(" ", t(" ถึง ", " to "));
+    else if (/^\d{4}-/.test(more)) more = more.replace(/\d{4}-\d\d-\d\d/g, (day) => say(day, desk.lang, { weekday: undefined })).replace(/(:\d\d) (?=\d)/, "$1, ");
     return el("li", {}, el("div", {}, el("b", { textContent: `${a.who} ${did()[a.what] ?? a.what}${whose}` }), el("small", { textContent: [clock(Date.parse(a.at)), more].filter(Boolean).join(", ") })));
   }
-  function securityPage() {
+  function settingsPage() {
     const owner = me.role === "owner";
     const ago = (ms) => {
       const n = Math.round((Date.now() - ms) / 60e3);
@@ -501,7 +487,8 @@
     } });
     const everywhere = () => sheet({ title: t("ออกจากระบบทุกเครื่องไหม", "Sign out everywhere?"), body: [p(t("มือถือและคอมพิวเตอร์ทุกเครื่องของคุณจะออกทันที รวมถึงเครื่องนี้ ใช้เมื่อทำมือถือหายหรือลืมออกจากเครื่องอื่น", "Every phone and computer of yours is signed out at once, including this one. Use it if you lose a phone or forgot to sign out somewhere."))], act: t("ออกทุกเครื่อง", "Sign out everywhere"), danger: true, go: () => desk.out("out-everywhere") });
     return [
-      top(t("ความปลอดภัย", "Security")),
+      top(t("ตั้งค่า", "Settings")),
+      el("ul", { className: "rows" }, desk.emailRow(safety.mail)),
       el("div", { className: "halves" },
         el("section", {}, el("h2", { textContent: t("เครื่องที่คุณเข้าอยู่", "Where you are signed in") }),
           el("ul", { className: "rows" }, safety.sessions.map((s) => el("li", {}, el("div", {}, el("b", { textContent: s.name + (s.here ? t(" (เครื่องนี้)", " (this one)") : "") }), el("small", { textContent: [s.place, ago(s.seen)].filter(Boolean).join(", ") })), !s.here && act(t("ออกจากเครื่องนี้", "Sign out"), "quiet", async () => {
@@ -515,19 +502,27 @@
           el("ul", { className: "rows" }, safety.people.map((x) => el("li", {}, el("div", {}, el("b", { textContent: x.email }), el("small", { textContent: x.role === "owner" ? t("เจ้าของ ทำได้ทุกอย่าง", "Owner, everything") : t("ผู้จัดการ ทุกอย่างยกเว้นข้อความจากลูกค้า", "Manager, everything except client messages") })), owner && !x.always && act(t("ยกเลิกสิทธิ์", "Remove"), "quiet", () => remove(x))))),
           owner && act(t("ให้สิทธิ์คนใหม่", "Give someone access"), "btn small", invite)),
       ),
-      el("section", {}, el("h2", { textContent: t("ใครทำอะไรบ้าง", "What happened") }), p(t("ไม่มีใครแก้หรือลบรายการนี้ได้จากหลังบ้าน เก็บไว้หนึ่งปี ที่นี่แสดง 200 รายการล่าสุด", "Nobody can change or erase this list from the back office. Kept for one year; the latest 200 are shown.")), el("ul", { className: "rows log" }, safety.activity.map(line))),
+      el("details", {}, el("summary", { textContent: t("ประวัติ: ใครทำอะไรบ้าง", "History: who did what") }), p(t("ไม่มีใครแก้หรือลบรายการนี้ได้จากหลังบ้าน เก็บไว้หนึ่งปี ที่นี่แสดง 200 รายการล่าสุด", "Nobody can change or erase this list from the back office. Kept for one year; the latest 200 are shown.")), el("ul", { className: "rows log" }, safety.activity.map(line))),
     ];
   }
 
   // ---- Showing pages ----
-  const pages = { today: todayPage, calendar: calendarPage, bookings: bookingsPage, security: securityPage };
-  const here = () => (pages[location.hash.slice(1)] ? location.hash.slice(1) : "today");
+  // The files after this one add their own pages: {draw, load, menu}.
+  const pages = {
+    today: { draw: todayPage },
+    calendar: { draw: calendarPage, load: async () => (plan = await call("GET", "calendar")) },
+    settings: { draw: settingsPage, load: async () => {
+      const [security, mail] = await Promise.all([call("GET", "security"), call("GET", "emails")]);
+      safety = { ...security, mail };
+    } },
+  };
+  const here = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : "today");
   function draw() {
     const page = here();
-    $("view").replaceChildren(...pages[page]().flat().filter(Boolean));
-    desk.menu(page);
-    document.title = $("to-" + page).textContent + " | Gentle Aura";
-    if (goTo.id && page === "bookings") $(safeName(goTo.id))?.scrollIntoView({ block: "center" });
+    $("view").replaceChildren(...pages[page].draw().flat().filter(Boolean));
+    desk.menu(pages[page].menu ?? page);
+    document.title = $("to-" + (pages[page].menu ?? page)).textContent + " | Gentle Aura";
+    if (goTo.id && page === "client") $(safeName(goTo.id))?.scrollIntoView({ block: "center" });
     goTo.id = null;
   }
   let turn = 0;
@@ -535,10 +530,7 @@
     const mine = ++turn;
     const page = here();
     try {
-      const jobs = [fetchBookings()];
-      if (page === "calendar") jobs.push(call("GET", "calendar").then((x) => (plan = x)));
-      if (page === "security") jobs.push(call("GET", "security").then((x) => (safety = x)));
-      await Promise.all(jobs);
+      await Promise.all([fetchBookings(), pages[page].load?.()]);
       if (mine !== turn) return;
       if (!stay) scrollTo(0, 0);
       draw();
@@ -547,7 +539,9 @@
       $("view").replaceChildren(p(why(error), "tbc"), button(t("ลองใหม่", "Try again"), "btn small", () => show()));
     }
   }
-  desk.menu(here());
+  Object.assign(desk, { pages, message, today, say, when, clock, baht, name, starts, isNext, button, act, p, pick, top, card, add, goTo, copyOf, digits, show, draw, after });
+  // These two are replaced each time a page loads, so the other files always ask for the newest.
+  Object.defineProperties(desk, { data: { get: () => data }, notes: { get: () => notes } });
   desk.changed.push(() => data && draw());
   addEventListener("hashchange", () => show());
   desk.ready.then((who) => {

@@ -3,12 +3,17 @@ import site from "../../site.json";
 import { body, claim, details, erase, free, hash, json, linkTo, log, note, offers, Refused, secure, setTime, sync } from "../bookings.js";
 import { connected, dropEvent } from "../calendar.js";
 import { byStripe, closePage, freshReceipt, giveBack, moneyOf } from "../stripe.js";
+import { canMail, switches } from "../reminders.js";
+import { HOURS, offerNow } from "../live.js";
 import { ledger, pendingRefund, share } from "../terms.js";
 import { bangkokDay } from "../times.js";
 import { results as visitResults } from "../visits.js";
 import { calendar } from "./calendar.js";
+import { bookingsOf, clients, dropNotes, noteOf } from "./clients.js";
 import { enter, forgetMe, IDLE, leave, leaveAll, outside, owners } from "./door.js";
+import { money } from "./money.js";
 import { latest, write } from "./record.js";
+import { emails, website } from "./website.js";
 
 const onlyOwner = (me) => {
   if (me.role !== "owner") throw new Refused(403, "owner-only");
@@ -80,7 +85,7 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     if (owners(env).includes(email)) throw new Refused(409, "always");
     if (method === "POST") {
       await env.DB.prepare("INSERT INTO people (email, role, added_at) VALUES (?,'manager',?) ON CONFLICT (email) DO UPDATE SET role='manager'").bind(email, new Date().toISOString()).run();
-      ctx.waitUntil(note(env, "เพิ่มคนเข้าหลังบ้าน", `${me.email} ให้ ${email} เข้าหลังบ้าน Gentle Aura ได้ ในฐานะผู้จัดการ ดูได้ที่ ${origin}/admin/#security`));
+      ctx.waitUntil(note(env, "เพิ่มคนเข้าหลังบ้าน", `${me.email} ให้ ${email} เข้าหลังบ้าน Gentle Aura ได้ ในฐานะผู้จัดการ ดูได้ที่ ${origin}/admin/#settings`));
     } else {
       await env.DB.batch([env.DB.prepare("UPDATE sessions SET ended=? WHERE email=? AND ended IS NULL").bind(Date.now(), email), env.DB.prepare("DELETE FROM people WHERE email=?").bind(email)]);
     }
@@ -96,6 +101,12 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     if (![7, 30, 90].includes(days)) throw new Refused(400, "days");
     return json({ ...(await visitResults(env, days)), keepDays: site.keep.visitDays, url: site.url ?? origin });
   }
+
+  // ---- Clients, money, the website and its emails ----
+  if (path === "clients") return clients(request, env, me, (rows) => eraseAll(env, me, rows));
+  if (path === "money" || path.startsWith("money/")) return money(request, env, ctx, me, path.slice("money/".length), origin, searchParams);
+  if (path === "site" || path.startsWith("site/")) return website(request, env, me, path.slice("site/".length));
+  if (path === "emails" || path.startsWith("emails/")) return emails(request, env, me, path.slice("emails/".length));
 
   // ---- Bookings ----
   if (method === "GET" && path === "bookings") return json(await list(env, me, origin));
@@ -120,7 +131,7 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     await write(env, me.email, "message", id);
     return json({ message: row.message });
   }
-  if (method === "GET" && part === "copy") return copyOf(env, ctx, me, row, origin);
+  if (method === "GET" && part === "copy") return copyOf(env, ctx, me, row, origin, searchParams.get("all") === "1");
   if (method === "POST" && !part) {
     const { status } = await body(request);
     const allowed = { confirmed: ["booked"], cancelled: ["started", "paid", "booked", "confirmed"] };
@@ -154,7 +165,7 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
       throw new Refused(502, error.part ? "part" : error.code === "balance_insufficient" ? "balance" : "stripe");
     }
     await write(env, me.email, "refund", id, String(amount));
-    ctx.waitUntil(note(env, `คืนเงิน ${bahtOf(amount)} บาท`, `${me.email} คืนเงิน ${bahtOf(amount)} บาทให้ลูกค้าคนหนึ่ง ดูได้ที่ ${origin}/admin/#bookings`));
+    ctx.waitUntil(note(env, `คืนเงิน ${bahtOf(amount)} บาท`, `${me.email} คืนเงิน ${bahtOf(amount)} บาทให้ลูกค้าคนหนึ่ง ดูได้ที่ ${origin}/admin/#clients`));
     let done = true;
     if (cancel === true && row.status !== "cancelled") {
       await env.DB.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").bind(id).run();
@@ -164,33 +175,41 @@ async function api(request, env, ctx, me, path, origin, searchParams) {
     return json({ ok: true, states, calendar: done });
   }
   if (method === "DELETE" && !part) {
-    if (pendingRefund((await moneyOf(env, row)).refunds)) throw new Refused(409, "refunding");
-    if (!(await closePage(env, row))) throw new Refused(409, "just-paid");
-    // The calendar event goes first, so a client's name is never left behind there.
-    if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
-    await erase(env, [row]);
-    await write(env, me.email, "erase", id);
-    log("erased", { id });
+    await eraseAll(env, me, [row]);
     return json({ ok: true });
   }
   throw new Refused(405, "method");
 }
 
+// Erases bookings for good, all or none: nothing goes while one of them still has money on its way.
+async function eraseAll(env, me, rows) {
+  for (const row of rows) if (pendingRefund((await moneyOf(env, row)).refunds)) throw new Refused(409, "refunding");
+  for (const row of rows) if (!(await closePage(env, row))) throw new Refused(409, "just-paid");
+  // The calendar event goes first, so a client's name is never left behind there.
+  for (const row of rows) if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
+  await erase(env, rows);
+  await dropNotes(env);
+  for (const { id } of rows) {
+    await write(env, me.email, "erase", id);
+    log("erased", { id });
+  }
+}
+
 async function list(env, me, origin) {
   const { results } = await env.DB.prepare(
-    "SELECT id, status, first, last, phone, email, message<>'' AS said, lang, slip IS NOT NULL AS slip, total, bill_key, by_hand, day, time, hold, want, created_at, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 500",
+    "SELECT id, status, first, last, phone, email, message<>'' AS said, lang, slip IS NOT NULL AS slip, total, bill_key, by_hand, day, time, hold, want, created_at, nudged, reminded, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 3000",
   ).all();
   const [payments, refunds] = (await env.DB.batch(["payments", "refunds"].map((what) => env.DB.prepare(`SELECT * FROM ${what} ORDER BY created_at`)))).map((r) => Map.groupBy(r.results, (x) => x.booking));
   const bookings = results.map(({ hold: until, want, bill_key, said, ...b }) => {
     const back = refunds.get(b.id) ?? [];
-    const { paid, left, owed, due, payments: each } = ledger(b, payments.get(b.id) ?? [], back, site.deposit);
+    const { paid, left, owed, due, payments: each } = ledger(b, payments.get(b.id) ?? [], back, HOURS);
     // An unpaid booking has no appointment, only the time the client wants and perhaps still holds.
     if (b.status === "started") Object.assign(b, { wants: b.day ? { day: b.day, time: b.time } : want && { day: want.split(" ")[0], time: want.split(" ")[1] }, held: !!b.day && until >= Date.now(), day: null, time: null });
     // The coach can send the private link again, for the bills or to pay the rest.
     const link = paid || b.by_hand ? `${origin}${linkTo({ ...b, bill_key })}` : null;
     return { ...b, ...(me.role === "owner" && { said }), paid, left, owed, due, link, payments: each.map(({ id, amount, method }) => ({ id, amount, method })), refunds: back.map(({ amount, state, reason, answer_by }) => ({ amount, state, reason, answer_by })) };
   });
-  return { bookings, role: me.role, calendar: site.booking.googleCalendar && connected(env), payment: site.payment, price: site.price * 100, keep: site.keep.messageDays };
+  return { bookings, role: me.role, calendar: site.booking.googleCalendar && connected(env), payment: site.payment, price: (await offerNow(env)).price * 100, keep: site.keep.messageDays, reminds: canMail(env) && (await switches(env)).soon };
 }
 
 const transfer = (env, row, amount, attempt) =>
@@ -205,9 +224,10 @@ async function add(request, env, me, origin) {
   const d = details({ ...data, message: "", email: data.email || "none@none.none" });
   if (!data.email) d.email = "";
   const { paid = 0, attempt } = data;
+  const total = (await offerNow(env)).price * 100;
   if (!isAttempt(attempt)) throw new Refused(400, "attempt");
-  if (!Number.isInteger(paid) || paid < 0 || paid > site.price * 100 || (paid && paid < 100)) throw new Refused(400, "amount");
-  if (byStripe && !d.email && paid < site.price * 100) throw new Refused(400, "email"); // Stripe sends the bill there
+  if (!Number.isInteger(paid) || paid < 0 || paid > total || (paid && paid < 100)) throw new Refused(400, "amount");
+  if (byStripe && !d.email && paid < total) throw new Refused(400, "email"); // Stripe sends the bill there
   // Pressing twice makes one booking.
   if (await env.DB.prepare("SELECT 1 FROM bookings WHERE id=?").bind(attempt).first()) return json({ ok: true, id: attempt, calendar: true });
   if (!offers(await free(env, d, true), data.day, data.time)) throw new Refused(409, "taken");
@@ -217,7 +237,7 @@ async function add(request, env, me, origin) {
     env,
     { ...d, id: attempt },
     env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, first, last, phone, email, lang, day, time, status, by_hand, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'confirmed',1,?,?)").bind(
-      attempt, await hash(crypto.randomUUID()), crypto.randomUUID() + crypto.randomUUID(), site.price * 100, d.first, d.last, d.phone, d.email, data.lang === "en" ? "en" : "th", data.day, data.time, now, now,
+      attempt, await hash(crypto.randomUUID()), crypto.randomUUID() + crypto.randomUUID(), total, d.first, d.last, d.phone, d.email, data.lang === "en" ? "en" : "th", data.day, data.time, now, now,
     ),
   );
   if (paid) await transfer(env, row, paid, attempt);
@@ -243,8 +263,9 @@ async function paidByTransfer(request, env, ctx, me, row, origin) {
 }
 
 // Everything the site holds about one client, as plain text they can read. This is their right under the PDPA.
-async function copyOf(env, ctx, me, row, origin) {
-  const { results } = await env.DB.prepare("SELECT * FROM bookings WHERE id=? OR (phone=? AND email=?) ORDER BY created_at").bind(row.id, row.phone, row.email).all();
+async function copyOf(env, ctx, me, row, origin, whole) {
+  // From a client's own page the file covers everything under their phone number, which is what that page shows.
+  const results = whole ? await bookingsOf(env, row.phone) : (await env.DB.prepare("SELECT * FROM bookings WHERE id=? OR (phone=? AND email=?) ORDER BY created_at").bind(row.id, row.phone, row.email).all()).results;
   const at = (iso) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "long", timeStyle: "short" });
   const lines = ["ข้อมูลที่ Gentle Aura เก็บเกี่ยวกับคุณ / What Gentle Aura holds about you", at(Date.now()), ""];
   for (const b of results) {
@@ -265,8 +286,10 @@ async function copyOf(env, ctx, me, row, origin) {
       "",
     );
   }
+  const practical = await noteOf(env, row.phone);
+  if (practical) lines.push(`บันทึกเรื่องทั่วไปของโค้ช / The coach's practical note: ${practical}`, "");
   await write(env, me.email, "copy", row.id);
-  ctx.waitUntil(note(env, "มีการดาวน์โหลดข้อมูลลูกค้า", `${me.email} ดาวน์โหลดข้อมูลของลูกค้าคนหนึ่ง ดูได้ที่ ${origin}/admin/#security`));
+  ctx.waitUntil(note(env, "มีการดาวน์โหลดข้อมูลลูกค้า", `${me.email} ดาวน์โหลดข้อมูลของลูกค้าคนหนึ่ง ดูได้ที่ ${origin}/admin/#settings`));
   return new Response("\ufeff" + lines.join("\r\n"), { headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": `attachment; filename="gentle-aura-${row.id.slice(0, 8)}.txt"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
@@ -277,5 +300,7 @@ export async function tidy(env, now) {
     env.DB.prepare("DELETE FROM sessions WHERE seen < ?").bind(now - site.keep.activityDays * 864e5),
     env.DB.prepare("DELETE FROM days_off WHERE last < ?").bind(bangkokDay(now, -7)),
     env.DB.prepare("DELETE FROM slots WHERE day < ?").bind(bangkokDay(now, -7)),
+    env.DB.prepare("UPDATE site_versions SET who='' WHERE who<>'' AND at < ?").bind(new Date(now - site.keep.activityDays * 864e5).toISOString()),
   ]);
+  await dropNotes(env);
 }

@@ -181,7 +181,7 @@
       $("state").textContent = t("โหลดไม่ได้ เปิดหน้านี้ใหม่อีกครั้ง", "This did not load. Open the page again.");
     }
   }
-  desk.menu("visitors");
+  desk.menu("website");
   desk.changed.push(() => {
     lang = desk.lang;
     draw();

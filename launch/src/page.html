@@ -230,7 +230,7 @@
 
   {{reviews}}
 
-  <section class="price-list" id="price" data-see="price">
+  <section class="price-list" id="price" data-see="price" data-offer="{{offer}}">
     <div class="wrap">
       <div>
         <h2><span data-en="One session,">หนึ่งเซสชัน</span> <span data-en="what to expect">มีอะไรบ้าง</span></h2>
@@ -300,8 +300,8 @@
           <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b><small data-en="We hold it for you for 30 minutes while you pay.">เรากันไว้ให้ 30 นาทีระหว่างที่คุณชำระเงิน</small></p>
           <fieldset id="plan" class="plans"{{planData}}>
             <legend data-en="How would you like to pay?">อยากจ่ายแบบไหน</legend>
-            <label><input type="radio" name="plan" value="full" checked><span><b data-en="Pay in full">จ่ายเต็มจำนวน</b><strong>{{price}}</strong></span></label>
-            <label id="planDeposit"><input type="radio" name="plan" value="deposit"><span><b data-en="Pay a deposit first">จ่ายมัดจำก่อน</b><strong>{{deposit}}</strong><small id="planRest"></small></span></label>
+            <label><input type="radio" name="plan" value="full" checked><span><b data-en="Pay in full">จ่ายเต็มจำนวน</b><strong data-sum="price">{{price}}</strong></span></label>
+            <label id="planDeposit"><input type="radio" name="plan" value="deposit"><span><b data-en="Pay a deposit first">จ่ายมัดจำก่อน</b><strong data-sum="deposit">{{deposit}}</strong><small id="planRest"></small></span></label>
           </fieldset>
           <div class="pay plain">
             <p data-en="Pay by PromptPay or card on Stripe&#39;s secure page. This website never sees your card or bank details.">จ่ายด้วยพร้อมเพย์หรือบัตร บนหน้าชำระเงินที่ปลอดภัยของ Stripe เว็บไซต์นี้ไม่เห็นข้อมูลบัตรหรือบัญชีของคุณ</p>
@@ -319,7 +319,7 @@
           <p class="chosen"><span data-en="Your time">เวลาที่คุณเลือก</span> <b></b><small data-en="We hold it for you for 30 minutes while you pay.">เรากันไว้ให้ 30 นาทีระหว่างที่คุณชำระเงิน</small></p>
           <div class="pay">
             <figure class="slot qr" data-img="images/qr.png" data-alt-th="QR พร้อมเพย์ของโค้ช" data-alt-en="The coach&#39;s PromptPay QR code"><figcaption>images/qr.png</figcaption></figure>
-            <div><strong>{{price}}</strong><p>{{payee}}</p><p data-en="Open your banking app, scan the code and check the name before you pay.">เปิดแอปธนาคาร สแกน QR แล้วตรวจชื่อผู้รับก่อนยืนยัน</p>{{saveQr}}</div>
+            <div><strong data-sum="price">{{price}}</strong><p>{{payee}}</p><p data-en="Open your banking app, scan the code and check the name before you pay.">เปิดแอปธนาคาร สแกน QR แล้วตรวจชื่อผู้รับก่อนยืนยัน</p>{{saveQr}}</div>
           </div>
           <div class="slip"><label for="slip" data-en="Payment slip">สลิปโอนเงิน</label><input id="slip" type="file" accept="image/jpeg,image/png,image/webp,image/heic" aria-describedby="f2-e"></div>
           <div class="err" id="f2-e" role="alert"></div>
@@ -348,7 +348,7 @@
               <div><dt data-en="For">รายการ</dt><dd data-en="Private session with Coach Kaew, about 3 hours">เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง</dd></div>
               <div><dt data-en="Paid by">ชำระโดย</dt>{{paidBy}}</div>
               <div><dt data-en="Status">สถานะ</dt><dd id="billState"></dd></div>
-              <div class="total"><dt data-en="Total">ยอดรวม</dt><dd>{{price}}</dd></div>
+              <div class="total"><dt data-en="Total">ยอดรวม</dt><dd data-sum="price">{{price}}</dd></div>
               <div id="billPaid" hidden><dt data-en="Paid">จ่ายแล้ว</dt><dd></dd></div>
               <div id="billOwed" hidden><dt data-en="To pay">คงเหลือ</dt><dd></dd></div>
             </dl>

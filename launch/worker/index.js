@@ -1,9 +1,11 @@
 import site from "../site.json";
 import { backOffice, tidy } from "./admin/index.js";
-import { body, claim, details, erase, free, hash, hold, HOLD, json, linkTo, log, note, offers, Refused, secure, setTime, sync, tellBooked } from "./bookings.js";
+import { body, claim, details, erase, free, hash, hold, HOLD, json, log, note, offers, Refused, secure, setTime, sync, tellBooked } from "./bookings.js";
 import { connected, dropEvent } from "./calendar.js";
+import { HOURS, isPage, livePage, livePicture, offerNow, offerText } from "./live.js";
+import { remind } from "./reminders.js";
 import { byStripe, catchUp, freshReceipt, hear, moneyOf, paymentPage, readMessage, standing } from "./stripe.js";
-import { depositFor, reminder } from "./terms.js";
+import { depositFor } from "./terms.js";
 import { bangkokDay } from "./times.js";
 import { forget, forgetOld, record } from "./visits.js";
 
@@ -56,12 +58,15 @@ async function client(request, env, ctx, path) {
     const key = crypto.randomUUID() + crypto.randomUUID();
     const bill = crypto.randomUUID() + crypto.randomUUID();
     const now = new Date().toISOString();
+    const offer = await offerNow(env);
+    // The price changed while they were filling in the form. They should see the new one before they go on.
+    if (data.offer !== undefined && data.offer !== offerText(offer)) throw new Refused(409, "price");
     if (!offers(await free(env, d), data.day, data.time)) throw new Refused(409, "taken");
     await claim(
       env,
       { ...d, id },
-      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
-        id, await hash(key), bill, site.price * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
+      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, deposit, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
+        id, await hash(key), bill, offer.price * 100, (offer.deposit?.amount ?? 0) * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
       ),
     );
     log("registered", { id });
@@ -122,7 +127,7 @@ async function client(request, env, ctx, path) {
       if (late) answer = await standing(env, row);
       if (!["paid", "waiting"].includes(answer?.state)) {
         if (late) await hold(env, row, ...(row.day ? [row.day, row.time] : (row.want?.split(" ") ?? [])));
-        const deposit = plan === "deposit" && depositFor(await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first(), site.deposit, Date.now());
+        const deposit = plan === "deposit" && depositFor(await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first(), HOURS, Date.now());
         if (plan === "deposit" && !deposit) throw new Refused(409, "no-deposit"); // too close to the session
         answer = await paymentPage(env, row, origin, deposit || row.total);
       }
@@ -165,33 +170,6 @@ async function client(request, env, ctx, path) {
   throw new Refused(405, "method");
 }
 
-const bahtOf = (satang) => (satang / 100).toLocaleString("en-US");
-const dateOf = (ms, lang) => new Date(ms).toLocaleString(lang === "en" ? "en-GB" : "th-TH", { timeZone: "Asia/Bangkok", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-
-// PromptPay cannot be charged by itself later, so whoever paid a deposit is reminded by email to pay the rest.
-async function remind(env) {
-  if (!env.EMAIL || !env.NOTIFY_FROM || !site.url || !site.deposit) return;
-  const now = Date.now();
-  const { results } = await env.DB.prepare("SELECT * FROM bookings WHERE status='confirmed' AND (payment IS NOT NULL OR by_hand=1) AND email<>'' AND day >= ?").bind(bangkokDay(now)).all();
-  for (const row of results) {
-    const money = await moneyOf(env, row);
-    const stage = reminder(money, row, now);
-    if (!stage) continue;
-    const link = site.url.replace(/\/$/, "") + linkTo(row);
-    const [subject, text] =
-      row.lang === "en"
-        ? ["Your Gentle Aura session: balance to pay", `Hello ${row.first},\n\nThe balance for your session is ${bahtOf(money.owed)} THB, to be paid by ${dateOf(money.due, "en")} (Bangkok time).\n\nPay or open your bill here:\n${link}\n\nThis link is yours alone. Please do not pass it on.\nIf you have already paid, you can ignore this email.\n\nGentle Aura`]
-        : ["เซสชัน Gentle Aura ของคุณ: ชำระส่วนที่เหลือ", `สวัสดีคุณ${row.first}\n\nส่วนที่เหลือของเซสชันคือ ${bahtOf(money.owed)} บาท กรุณาชำระภายใน${dateOf(money.due, "th")}\n\nชำระเงินหรือเปิดบิลได้ที่\n${link}\n\nลิงก์นี้เป็นของคุณคนเดียว อย่าส่งต่อ\nถ้าชำระแล้ว ไม่ต้องทำอะไรเพิ่ม\n\nGentle Aura`];
-    try {
-      await env.EMAIL.send({ from: env.NOTIFY_FROM, to: row.email, subject, text });
-      await env.DB.prepare("UPDATE bookings SET reminded=? WHERE id=?").bind(stage, row.id).run();
-      log("reminded", { id: row.id, stage });
-    } catch (error) {
-      console.error(JSON.stringify({ message: "reminder not sent", id: row.id, error: error.code ?? String(error) }));
-    }
-  }
-}
-
 // Stripe calls this when a payment arrives or a refund moves. If we fail, Stripe tries again for three days.
 async function fromStripe(request, env, ctx, origin) {
   if (request.method !== "POST" || !byStripe) throw new Refused(405, "method");
@@ -215,6 +193,12 @@ export default {
       if (url.pathname === "/api/stripe") return await fromStripe(request, env, ctx, url.origin); // checked by its signature instead
       // Changes must come from this site's own pages.
       if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") !== url.origin) throw new Refused(403, "origin");
+      const [, picture] = url.pathname.match(/^\/pictures\/([\w-]{36})$/) ?? [];
+      if (picture && request.method === "GET") {
+        const file = await livePicture(env, picture);
+        if (file) return file;
+      }
+      if (isPage(url.pathname)) return request.method === "GET" ? await livePage(request, env, url.pathname) : await env.ASSETS.fetch(request);
       if (/^\/admin(\/|$)/.test(url.pathname)) return await backOffice(request, env, ctx, url);
       return await client(request, env, ctx, url.pathname);
     } catch (error) {

@@ -67,7 +67,7 @@ export async function enter(request, env, ctx, { page = false, quiet = false } =
     (await env.DB.prepare("INSERT INTO sessions (id, key_hash, sign_in, email, device, name, place, created, seen, ends) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(id, await hash(fresh), signIn, email, session.device, session.name, session.place, now, now, session.ends).run()).meta.changes;
   if (!made) throw new Refused(401, "ended");
   await write(env, email, familiar ? "in" : "in-new", null, [session.name, session.place].filter(Boolean).join(", "));
-  if (!familiar) ctx.waitUntil(note(env, "มีการเข้าหลังบ้านจากเครื่องใหม่", `${email} เข้าหลังบ้าน Gentle Aura จากเครื่องใหม่: ${session.name}${session.place ? ` (${session.place})` : ""}\n\nถ้าไม่ใช่คุณหรือคนที่คุณรู้จัก เปิดหน้า "ความปลอดภัย" แล้วกดออกจากระบบทุกเครื่อง: ${new URL(request.url).origin}/admin/#security`));
+  if (!familiar) ctx.waitUntil(note(env, "มีการเข้าหลังบ้านจากเครื่องใหม่", `${email} เข้าหลังบ้าน Gentle Aura จากเครื่องใหม่: ${session.name}${session.place ? ` (${session.place})` : ""}\n\nถ้าไม่ใช่คุณหรือคนที่คุณรู้จัก เปิดหน้า "ความปลอดภัย" แล้วกดออกจากระบบทุกเครื่อง: ${new URL(request.url).origin}/admin/#settings`));
   return { email, role, session, cookies: [baked(COOKIE, fresh, LONGEST / 1000), baked(DEVICE, device, 400 * 86400)] };
 }
 
