@@ -18,8 +18,8 @@
     person("Sam", "confirmed", 4, "10:00", { last: "Sample", lang: "en", payments: [pay(PRICE, "card")] }),
     person("น้ำ", "confirmed", 5, "17:00", { payments: [pay(500000), pay(1090000, "transfer")], by_hand: 1 }),
     person("ใบบัว", "paid", null, null),
-    person("ตะวัน", "started", null, null, { payments: [], wants: { day: day(open(3)), time: "17:00" }, held: true }),
-    person("ปลา", "started", null, null, { payments: [], wants: { day: day(open(2)), time: "10:00" }, held: false }),
+    person("ตะวัน", "started", null, null, { payments: [] }),
+    person("ปลา", "paid", null, null, { payments: [pay(500000)], nudged: "choose" }),
     person("ฟ้า", "cancelled", 6, "13:30", { refunds: [{ amount: PRICE, state: "requires_action", answer_by: day(40) }] }),
     person("ฝน", "cancelled", 7, "10:00", { refunds: [{ amount: PRICE, state: "failed", reason: "unknown" }] }),
     person("แพร", "confirmed", null, null, { day: day(-6), time: "13:30", payments: [pay(PRICE, "card", 12)] }),
@@ -50,7 +50,7 @@
 
   const minutes = (x) => +x.slice(0, 2) * 60 + +x.slice(3);
   const near = (a, b) => Math.abs(minutes(a) - minutes(b)) < 210;
-  const booked = (d) => bookings.filter((b) => b.day === d && b.status !== "cancelled").concat(bookings.filter((b) => b.held && b.wants.day === d).map((b) => ({ ...b, ...b.wants })));
+  const booked = (d) => bookings.filter((b) => b.day === d && b.status !== "cancelled");
   const planned = (d) => {
     const works = hours.openDays.includes(new Date(d + "T00:00:00Z").getUTCDay()) && !off.some((o) => o.first <= d && d <= o.last);
     const set = new Set(works ? hours.times : []);
@@ -59,7 +59,7 @@
   };
   const free = (d, me_) => planned(d).filter((x) => at(d, x) > Date.now() && !booked(d).some((b) => b.id !== me_ && near(b.time, x)));
   const plan = () => ({
-    ...hours, off, length: 180, gap: 30, clients: { notice: 1, ahead: 30 }, google: true,
+    ...hours, off, length: 180, gap: 30, clients: { notice: 2, ahead: 30, perDay: 2 }, google: true,
     days: Array.from({ length: 367 }, (_, n) => {
       const d = day(n);
       const who = booked(d);
@@ -69,7 +69,7 @@
         off: off.find((o) => o.first <= d && d <= o.last)?.id ?? null,
         times: all.map((time) => {
           const b = who.find((x) => x.time === time);
-          if (b) return { time, state: b.held ? "held" : "booked", booking: b.id, first: b.first, last: b.last };
+          if (b) return { time, state: "booked", booking: b.id, first: b.first, last: b.last };
           return { time, state: at(d, time) <= Date.now() ? "past" : free(d).includes(time) ? "open" : planned(d).includes(time) ? "busy" : "closed" };
         }),
       };
@@ -214,8 +214,7 @@
     "POST paid": (b, { amount }) => {
       if (!(amount >= 100 && amount <= b.total - sum(b.payments))) stop("amount");
       b.payments.push(pay(amount, "transfer"));
-      if (b.status === "started") Object.assign(b, { status: free(b.wants.day, b.id).includes(b.wants.time) ? "confirmed" : "paid", held: false, by_hand: 1 });
-      if (b.wants && b.status === "confirmed") Object.assign(b, b.wants, { wants: undefined });
+      if (b.status === "started") b.status = "paid";
       log("paid", String(amount), b);
     },
     "POST refund": (b, { amount, cancel }) => {

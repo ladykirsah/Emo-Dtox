@@ -10,7 +10,7 @@ const isDay = (d) => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) && !Nu
 const isTime = (t) => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 
 const appointments = async (env, first, last) =>
-  (await env.DB.prepare("SELECT id, day, time, first, last, status FROM bookings WHERE day BETWEEN ? AND ? AND status<>'cancelled' AND (status<>'started' OR hold>=?)").bind(first, last, Date.now()).all()).results;
+  (await env.DB.prepare("SELECT id, day, time, first, last FROM bookings WHERE day BETWEEN ? AND ? AND status<>'cancelled'").bind(first, last).all()).results;
 
 // Every day with every start time, and why each one is open or not.
 async function look(env) {
@@ -39,7 +39,7 @@ async function look(env) {
     const closed = rules.slots.filter((s) => s.day === day && !s.open).map((s) => s.time);
     const times = [...new Set([...rules.times, ...planned, ...closed, ...here.map((b) => b.time)])].sort().map((time) => {
       const who = here.find((b) => b.time === time);
-      if (who) return { time, state: who.status === "started" ? "held" : "booked", booking: who.id, first: who.first, last: who.last };
+      if (who) return { time, state: "booked", booking: who.id, first: who.first, last: who.last };
       if (Date.parse(`${day}T${time}:00+07:00`) <= now) return { time, state: "past" };
       if (free.includes(time)) return { time, state: "open" };
       return { time, state: planned.includes(time) ? "busy" : "closed" };
@@ -47,7 +47,7 @@ async function look(env) {
     days.push({ day, off: rules.off.find((o) => o.first <= day && day <= o.last)?.id ?? null, times });
   }
   const { openDays, times, off, length, gap } = rules;
-  return { openDays, times, off, length, gap, clients: { notice: site.booking.noticeDays, ahead: site.booking.daysAhead }, google, days };
+  return { openDays, times, off, length, gap, clients: { notice: site.booking.noticeDays, ahead: site.booking.daysAhead, perDay: site.booking.perDay }, google, days };
 }
 
 export async function calendar(request, env, me, path) {

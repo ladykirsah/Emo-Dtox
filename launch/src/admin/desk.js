@@ -42,11 +42,11 @@
 
   // ---- Messages the coach copies into LINE. They never mention feelings or what the client wrote. ----
   const words = {
-    sure: [["ยืนยันนัด", "Appointment confirmed"], (b) => b.day, (b) => (b.lang === "en" ? `Hello ${b.first}, your Gentle Aura session with Kaew is confirmed for ${when(b, "en")} (Bangkok time). We look forward to seeing you.` : `${called(b, "สวัสดีค่ะคุณ")} แก้วยืนยันนัดเซสชัน Gentle Aura วัน${when(b, "th").replace(/^วัน/, "")} แล้ว แล้วพบกันนะคะ`) + (b.owed ? "\n\n" + rest(b) : "")],
-    soon: [["เตือนก่อนถึงวันนัด", "Reminder before the session"], (b) => b.day, (b) => (b.lang === "en" ? `Hello ${b.first}, a reminder of your Gentle Aura session with Kaew on ${when(b, "en")} (Bangkok time). If you need to change anything, just reply here.` : `${called(b, "สวัสดีค่ะคุณ")} แก้วขอเตือนนัดเซสชัน Gentle Aura วัน${when(b, "th").replace(/^วัน/, "")} ถ้าต้องการเปลี่ยนอะไร ตอบกลับที่นี่ได้เลยนะคะ`)],
+    sure: [["ยืนยันนัด", "Appointment confirmed"], (b) => b.day, (b) => (b.lang === "en" ? `Hello ${b.first}, your Gentle Aura session with Gaew is confirmed for ${when(b, "en")} (Bangkok time). We look forward to seeing you.` : `${called(b, "สวัสดีค่ะคุณ")} แก้วยืนยันนัดเซสชัน Gentle Aura วัน${when(b, "th").replace(/^วัน/, "")} แล้ว แล้วพบกันนะคะ`) + (b.owed ? "\n\n" + rest(b) : "")],
+    soon: [["เตือนก่อนถึงวันนัด", "Reminder before the session"], (b) => b.day, (b) => (b.lang === "en" ? `Hello ${b.first}, a reminder of your Gentle Aura session with Gaew on ${when(b, "en")} (Bangkok time). If you need to change anything, just reply here.` : `${called(b, "สวัสดีค่ะคุณ")} แก้วขอเตือนนัดเซสชัน Gentle Aura วัน${when(b, "th").replace(/^วัน/, "")} ถ้าต้องการเปลี่ยนอะไร ตอบกลับที่นี่ได้เลยนะคะ`)],
     pay: [["แจ้งยอดที่ต้องจ่าย", "Payment to make"], (b) => b.owed > 0 && b.link, (b) => (b.lang === "en" ? `Hello ${b.first}. ` : `${called(b, "สวัสดีค่ะคุณ")} `) + rest(b)],
     bill: [["ส่งลิงก์บิล", "Link to the bill"], (b) => b.paid > 0 && b.link, (b) => (b.lang === "en" ? `Hello ${b.first}, here is your private page with your bill: ${b.link}\nPlease do not pass the link on.` : `${called(b, "สวัสดีค่ะคุณ")} หน้าบิลส่วนตัวของคุณอยู่ที่ ${b.link}\nลิงก์นี้เป็นของคุณคนเดียว อย่าส่งต่อนะคะ`)],
-    pick: [["ขอให้เลือกเวลาใหม่", "Ask for a new time"], (b) => b.status === "paid", (b) => (b.lang === "en" ? `Hello ${b.first}, your payment has arrived, but the time you chose was already taken. Which day and time would suit you?` : `${called(b, "สวัสดีค่ะคุณ")} ได้รับเงินแล้วนะคะ แต่เวลาที่เลือกไว้มีคนจองก่อน สะดวกวันและเวลาไหนบอกแก้วได้เลยค่ะ`)],
+    pick: [["ชวนเลือกวันนัด", "Choose a date"], (b) => b.status === "paid", (b) => (b.lang === "en" ? `Hello ${b.first}, thank you, your payment has arrived. ${b.link ? `Choose your date here: ${b.link}\nIf no date suits you, tell me which day and time would.` : "Which day and time would suit you?"}` : `${called(b, "สวัสดีค่ะคุณ")} ได้รับเงินแล้วนะคะ ขอบคุณค่ะ ${b.link ? `เลือกวันนัดได้ที่ ${b.link}\nถ้าไม่มีวันที่สะดวก บอกแก้วได้เลยว่าสะดวกวันและเวลาไหน` : "สะดวกวันและเวลาไหนบอกแก้วได้เลยค่ะ"}`)],
   };
   function rest(b) {
     const sum = (b.owed / 100).toLocaleString("en-US");
@@ -77,7 +77,7 @@
     await show(true);
     tell(text + late(done));
   };
-  // Day and time, from what is really free. Clients see less: not today, and not as far ahead.
+  // Day and time, from what is really free. Clients see less: not the next two days, and not as far ahead.
   async function timePicker() {
     const { days } = await call("GET", "times");
     if (!days.length) return null;
@@ -139,6 +139,10 @@
       go: async () => {
         const done = await call("POST", `bookings/${b.id}/paid`, { amount: Math.round(sum.value * 100), attempt });
         await after(t("บันทึกแล้ว", "Saved."), done);
+        const now = data.bookings.find((x) => x.id === b.id);
+        if (now?.status !== "paid") return;
+        message(now, "pick");
+        return "stay";
       },
     });
   }
@@ -216,7 +220,7 @@
   // ---- One booking ----
   const states = () => ({
     started: t("ลงทะเบียนแล้ว ยังไม่ชำระเงิน", "Registered, not paid"),
-    paid: t("จ่ายแล้ว รอเลือกเวลาใหม่ เพราะเวลาเดิมมีคนจองไปก่อน", "Paid, needs a new time because the first one was taken"),
+    paid: t("จ่ายแล้ว ยังไม่ได้เลือกวัน", "Paid, no date chosen yet"),
     booked: t("รอตรวจสลิป", "Slip to check"),
     confirmed: t("ยืนยันแล้ว", "Confirmed"),
     cancelled: t("ยกเลิกแล้ว", "Cancelled"),
@@ -252,10 +256,10 @@
     return el(
       "li",
       { id: safeName(b.id) },
-      el("div", { className: "head" }, el("h3", { textContent: b.day ? when(b) : t("ยังไม่มีเวลานัด", "No time yet") }), el("span", { className: "state " + b.status, textContent: past ? t("ผ่านไปแล้ว", "Past") : states()[b.status] })),
+      el("div", { className: "head" }, el("h3", { textContent: b.day ? when(b) : t("ยังไม่มีวันนัด", "No date yet") }), el("span", { className: "state " + b.status, textContent: past ? t("ผ่านไปแล้ว", "Past") : states()[b.status] })),
       shared && p(name(b)),
-      b.wants && p(when(b.wants) + (b.held ? t(" กันเวลาไว้ให้ระหว่างชำระเงิน", ", held while they pay") : t(" หมดเวลาที่กันไว้แล้ว คนอื่นจองได้", ", no longer held"))),
       alive && data.calendar && !b.in_calendar && p(t("ยังไม่ขึ้นในปฏิทิน Google ระบบจะลองใหม่คืนนี้", "Not in Google Calendar yet. The site tries again tonight."), "tbc"),
+      b.status === "paid" && b.nudged === "choose" && p(t("ส่งอีเมลชวนเลือกวันแล้ว", "Email to choose a date sent")),
       alive && b.nudged === `${b.day} ${b.time}` && p(t("ส่งอีเมลเตือนนัดแล้ว", "Reminder of the session emailed")),
       b.owed > 0 && b.reminded > 0 && p(t("ส่งอีเมลเตือนยอดค้างแล้ว", "Reminder of the balance emailed")),
       b.payments.map((x, i) => el("p", {}, t("จ่าย", "Paid: ") + `${payName(b, i)} ${baht(x.amount)}` + (how[x.method] ? ` (${how[x.method]})` : "") + " ", x.method !== "transfer" && el("a", { href: globalThis.demoReceipt?.(b, i) ?? `/admin/api/bookings/${b.id}/receipt?payment=${x.id}`, target: desk.demo ? "" : "_blank", rel: "noopener", textContent: t("เปิดบิล", "Open bill") }))),
@@ -294,7 +298,7 @@
     const jobs = data.bookings.flatMap((b) => {
       const row = (text, more, kind, label, run) => [{ sort: b.due ?? 0, node: el("li", {}, el("div", {}, el("b", { textContent: text }), el("small", { textContent: more })), act(label, kind, run)) }];
       if (b.status === "booked") return row(t(`ตรวจสลิปของ${b.first}`, `Check ${b.first}'s slip`), when(b), "btn small", t("เปิดดู", "Open"), () => goTo(b));
-      if (b.status === "paid") return row(t(`${b.first}จ่ายแล้ว แต่ยังไม่มีเวลานัด`, `${b.first} has paid but has no time`), t("เวลาเดิมมีคนจองไปก่อน", "The first time was taken"), "btn small", t("เลือกเวลาให้", "Choose a time"), () => move(b));
+      if (b.status === "paid") return row(b.slip ? t(`${b.first}ส่งสลิปแล้ว ยังไม่ได้เลือกวัน`, `${b.first} sent a slip, no date yet`) : t(`${b.first}จ่ายแล้ว ยังไม่ได้เลือกวัน`, `${b.first} has paid, no date yet`), b.nudged === "choose" ? t("ส่งอีเมลชวนเลือกวันแล้ว", "Email to choose a date sent") : t("เลือกเองได้ หรือคุณเลือกให้", "They can choose, or you can"), "btn small", t("เปิด", "Open"), () => goTo(b));
       if (b.refunds.at(-1)?.state === "failed") return row(t(`คืนเงินให้${b.first}ไม่สำเร็จ`, `The refund to ${b.first} failed`), baht(b.refunds.at(-1).amount), "btn small", t("เปิดดู", "Open"), () => goTo(b));
       if (isNext(b) && b.owed > 0 && (b.by_hand && !b.paid ? true : !b.due || b.due - Date.now() < 4 * 864e5)) return row(t(`${b.first}ยังค้าง ${baht(b.owed)}`, `${b.first} still owes ${baht(b.owed)}`), due(b), "btn small", t("ข้อความเตือน", "Reminder"), () => message(b, "pay"));
       return [];
@@ -317,7 +321,7 @@
   // ---- Calendar ----
   let from = 0;
   function calendarPage() {
-    const names = { open: t("ว่าง", "Open"), closed: t("ปิด", "Closed"), busy: t("ไม่ว่างใน Google", "Busy in Google"), past: t("ผ่านไปแล้ว", "Past"), held: t("กำลังจ่ายเงิน", "Paying now") };
+    const names = { open: t("ว่าง", "Open"), closed: t("ปิด", "Closed"), busy: t("ไม่ว่างใน Google", "Busy in Google"), past: t("ผ่านไปแล้ว", "Past") };
     const redraw = async (text, y = scrollY) => {
       await show(true);
       scrollTo(0, y);
@@ -331,7 +335,7 @@
         await redraw(open ? t(`เปิด ${say(day.day)} ${x.time} แล้ว`, `Opened ${say(day.day)}, ${x.time}`) : t(`ปิด ${say(day.day)} ${x.time} แล้ว กดอีกครั้งเพื่อเปิด`, `Closed ${say(day.day)}, ${x.time}. Press again to open it.`));
       });
       node.append(el("b", { textContent: x.time }), " ", x.state === "booked" ? `${x.first} ${x.last}` : names[x.state]);
-      if (["past", "held", "busy"].includes(x.state)) node.disabled = true;
+      if (["past", "busy"].includes(x.state)) node.disabled = true;
       return node;
     };
     const oneMore = (day) => {
@@ -395,7 +399,7 @@
     };
     return [
       top(t("ปฏิทิน", "Calendar"), act(t("เพิ่มการจอง", "Add a booking"), "btn small", () => add())),
-      p(t(`กดเวลาว่างเพื่อปิด กดเวลาที่ปิดเพื่อเปิด ลูกค้าจองล่วงหน้าได้ตั้งแต่ ${plan.clients.notice} ถึง ${plan.clients.ahead} วัน`, `Press an open time to close it, or a closed one to open it. Clients can book from ${plan.clients.notice} to ${plan.clients.ahead} days ahead.`)),
+      p(t(`กดเวลาว่างเพื่อปิด กดเวลาที่ปิดเพื่อเปิด ลูกค้าจองล่วงหน้าได้ตั้งแต่ ${plan.clients.notice} ถึง ${plan.clients.ahead} วัน${plan.clients.perDay ? ` วันละไม่เกิน ${plan.clients.perDay} นัด` : ""}`, `Press an open time to close it, or a closed one to open it. Clients can book from ${plan.clients.notice} to ${plan.clients.ahead} days ahead${plan.clients.perDay ? `, at most ${plan.clients.perDay} sessions a day` : ""}.`)),
       plan.google === false && p(t("ตอนนี้อ่าน Google Calendar ไม่ได้ ลูกค้าจึงยังเลือกเวลาไม่ได้", "Google Calendar cannot be read right now, so clients cannot choose a time."), "tbc"),
       nav,
       el("ul", { className: "agenda" }, week.map((day) => {

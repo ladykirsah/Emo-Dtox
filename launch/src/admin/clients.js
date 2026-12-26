@@ -25,7 +25,7 @@
   }
   const story = (c) =>
     [
-      c.next ? desk.when(c.next) : c.bookings.some((b) => b.status === "paid") ? t("จ่ายแล้ว ยังไม่มีเวลานัด", "Paid, needs a time") : c.last.status === "started" ? t("ลงทะเบียนแล้ว ยังไม่จ่าย", "Registered, not paid") : c.last.status === "cancelled" ? t("ยกเลิกแล้ว", "Cancelled") : "",
+      c.next ? desk.when(c.next) : c.bookings.some((b) => b.status === "paid") ? t("จ่ายแล้ว ยังไม่ได้เลือกวัน", "Paid, no date yet") : c.last.status === "started" ? t("ลงทะเบียนแล้ว ยังไม่จ่าย", "Registered, not paid") : c.last.status === "cancelled" ? t("ยกเลิกแล้ว", "Cancelled") : "",
       c.met.length > 0 && t(`พบกันแล้ว ${c.met.length} ครั้ง`, `${c.met.length} session${c.met.length > 1 ? "s" : ""} so far`),
       c.owed > 0 && t("ค้าง ", "owes ") + desk.baht(c.owed),
     ].filter(Boolean).join(", ");

@@ -152,7 +152,7 @@ export async function emails(request, env, me, path) {
   // A sample goes only to the person who asks for it.
   if (method === "POST" && path === "sample") {
     const { kind, lang } = await body(request);
-    const mail = ["th", "en"].includes(lang) && ["soon", "balance"].includes(kind) && words()[lang][kind];
+    const mail = ["th", "en"].includes(lang) && ["soon", "balance", "choose"].includes(kind) && words()[lang][kind];
     if (!mail) throw new Refused(400, "emails");
     if (!canMail(env)) throw new Refused(409, "mail-off");
     await env.EMAIL.send({ from: env.NOTIFY_FROM, to: me.email, ...mail });

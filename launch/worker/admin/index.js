@@ -197,14 +197,12 @@ async function eraseAll(env, me, rows) {
 
 async function list(env, me, origin) {
   const { results } = await env.DB.prepare(
-    "SELECT id, status, first, last, phone, email, message<>'' AS said, lang, slip IS NOT NULL AS slip, total, bill_key, by_hand, day, time, hold, want, created_at, nudged, reminded, day IS NULL OR status='started' OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 3000",
+    "SELECT id, status, first, last, phone, email, message<>'' AS said, lang, slip IS NOT NULL AS slip, total, bill_key, by_hand, day, time, created_at, nudged, reminded, day IS NULL OR synced IS status AS in_calendar FROM bookings ORDER BY created_at DESC LIMIT 3000",
   ).all();
   const [payments, refunds] = (await env.DB.batch(["payments", "refunds"].map((what) => env.DB.prepare(`SELECT * FROM ${what} ORDER BY created_at`)))).map((r) => Map.groupBy(r.results, (x) => x.booking));
-  const bookings = results.map(({ hold: until, want, bill_key, said, ...b }) => {
+  const bookings = results.map(({ bill_key, said, ...b }) => {
     const back = refunds.get(b.id) ?? [];
     const { paid, left, owed, due, payments: each } = ledger(b, payments.get(b.id) ?? [], back, HOURS);
-    // An unpaid booking has no appointment, only the time the client wants and perhaps still holds.
-    if (b.status === "started") Object.assign(b, { wants: b.day ? { day: b.day, time: b.time } : want && { day: want.split(" ")[0], time: want.split(" ")[1] }, held: !!b.day && until >= Date.now(), day: null, time: null });
     // The coach can send the private link again, for the bills or to pay the rest.
     const link = paid || b.by_hand ? `${origin}${linkTo({ ...b, bill_key })}` : null;
     return { ...b, ...(me.role === "owner" && { said }), paid, left, owed, due, link, payments: each.map(({ id, amount, method }) => ({ id, amount, method })), refunds: back.map(({ amount, state, reason, answer_by }) => ({ amount, state, reason, answer_by })) };

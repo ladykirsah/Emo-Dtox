@@ -40,5 +40,5 @@ export function samples({ price, deposit, place, line, link }) {
   const day = new Date(start + 7 * 3600e3).toISOString().slice(0, 10);
   const owed = (price - (deposit?.amount ?? 5000)) * 100;
   const of = (lang) => ({ lang, first: lang === "en" ? "Sam" : "มะลิ", day, time: "13:30", place, line, link });
-  return Object.fromEntries(["th", "en"].map((lang) => [lang, { soon: soon(of(lang)), balance: balance({ ...of(lang), owed, due: start }) }]));
+  return Object.fromEntries(["th", "en"].map((lang) => [lang, { soon: soon(of(lang)), balance: balance({ ...of(lang), owed, due: start }), choose: choose(of(lang)) }]));
 }

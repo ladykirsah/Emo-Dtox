@@ -75,7 +75,7 @@ section>.rows{margin-top:.75rem}
 .times button.slot-closed b{text-decoration:line-through}
 .times button.slot-booked{border-color:var(--plum);background:var(--plum);color:#f0dfd3}
 .times button.slot-booked b{color:#fff}
-.times button:is(.slot-past,.slot-held,.slot-busy){border-color:transparent;background:var(--sand);cursor:default}
+.times button:is(.slot-past,.slot-busy){border-color:transparent;background:var(--sand);cursor:default}
 .tabs .plain{border-style:dashed;background:none}
 
 .sheet{width:min(30rem,100% - 2rem);max-height:calc(100dvh - 2rem);padding:1.6rem;overflow-y:auto;border:0;border-radius:1rem;background:var(--cream);color:var(--body)}
