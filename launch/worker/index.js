@@ -1,0 +1,214 @@
+import site from "../site.json";
+import { backOffice, tidy } from "./admin/index.js";
+import { body, details, erase, free, hash, json, log, note, offers, Refused, setTime, sync, tellBooked } from "./bookings.js";
+import { connected, dropEvent } from "./calendar.js";
+import { HOURS, isPage, livePage, livePicture, offerNow, offerText } from "./live.js";
+import { remind } from "./reminders.js";
+import { byStripe, catchUp, freshReceipt, hear, moneyOf, paymentPage, readMessage, standing } from "./stripe.js";
+import { depositFor } from "./terms.js";
+import { bangkokDay } from "./times.js";
+import { forget, forgetOld, record } from "./visits.js";
+
+const SLIP_LIMIT = 8 * 1024 * 1024;
+const REMIND_AT = "0 2 * * *"; // 09:00 in Bangkok, one of the two times in wrangler.jsonc
+
+// A client can only touch the booking whose key their browser was given. The key in a private link shows
+// the bills, takes the rest of the price and chooses the first date, and nothing else.
+async function own(request, env, id, lock = "key_hash") {
+  const row = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first();
+  const given = await hash(request.headers.get("X-Booking-Key") ?? "");
+  const same = row?.[lock] && crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(lock === "key_hash" ? row[lock] : await hash(row[lock])));
+  if (!same) throw new Refused(404, "not-found");
+  return row;
+}
+
+// Trust the first bytes of the file, not the name or type the browser gives.
+function pictureType(b) {
+  const word = (from, to) => String.fromCharCode(...b.slice(from, to));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (word(1, 4) === "PNG") return "image/png";
+  if (word(0, 4) === "RIFF" && word(8, 12) === "WEBP") return "image/webp";
+  if (word(4, 8) === "ftyp" && ["heic", "heix", "mif1"].includes(word(8, 12))) return "image/heic";
+}
+
+async function client(request, env, ctx, path) {
+  const { method } = request;
+  const { origin } = new URL(request.url);
+  if (method === "GET" && path === "/api/times") return json({ days: await free(env) });
+
+  const who = request.headers.get("CF-Connecting-IP") ?? "local";
+  // Visits have a limit of their own, so that counting never stands in the way of a booking.
+  if (path === "/api/visits") {
+    if (!["POST", "DELETE"].includes(method)) throw new Refused(405, "method");
+    if (!(await env.VISIT_LIMIT.limit({ key: who })).success) throw new Refused(429, "slow-down");
+    const data = await body(request);
+    if (!(await (method === "POST" ? record(env, data, new URL(origin).hostname.replace(/^www\./, "")) : forget(env, data.visitor)))) throw new Refused(400, "visit");
+    return json({ ok: true });
+  }
+  if (!(await env.LIMIT.limit({ key: who })).success) throw new Refused(429, "slow-down");
+
+  if (method === "POST" && path === "/api/bookings") {
+    const data = await body(request);
+    if (data.website) return json({ id: crypto.randomUUID(), key: "x", bill: "x" }); // a hidden field only bots fill in
+    const d = details(data);
+    const id = crypto.randomUUID();
+    const key = crypto.randomUUID() + crypto.randomUUID();
+    const bill = crypto.randomUUID() + crypto.randomUUID();
+    const now = new Date().toISOString();
+    const offer = await offerNow(env);
+    // The price changed while they were filling in the form. They should see the new one before they go on.
+    if (data.offer !== undefined && data.offer !== offerText(offer)) throw new Refused(409, "price");
+    await env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, deposit, first, last, phone, email, message, lang, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(id, await hash(key), bill, offer.price * 100, (offer.deposit?.amount ?? 0) * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", now, now)
+      .run();
+    log("registered", { id });
+    return json({ id, key, bill }, 201);
+  }
+
+  // The client's private page. It shows no name or contact details, in case the link is passed on.
+  const [, billOf, payRest] = path.match(/^\/api\/bills\/([\w-]{36})(\/pay)?$/) ?? [];
+  if (billOf && method === (payRest ? "POST" : "GET")) {
+    const row = await own(request, env, billOf, "bill_key");
+    if (!row.payment && !row.by_hand) throw new Refused(404, "not-found");
+    let money = await moneyOf(env, row);
+    let state;
+    if (money.owed) {
+      ({ state } = await catchUp(env, row)); // the client may be here before Stripe's message
+      money = await moneyOf(env, row);
+    }
+    if (payRest) {
+      if (!money.owed) throw new Refused(409, "nothing-owed");
+      const { url, state } = await paymentPage(env, row, origin, money.owed, true);
+      return json({ state, url });
+    }
+    return json({
+      status: row.status,
+      day: row.day,
+      time: row.time,
+      total: row.total,
+      owed: money.owed,
+      due: money.due,
+      waiting: state === "waiting",
+      payments: await Promise.all(money.payments.map(async (p) => ({ amount: p.amount, receipt: await freshReceipt(env, p) }))),
+      refunds: money.refunds.map(({ amount, state }) => ({ amount, state })),
+    });
+  }
+
+  const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|pay|time))?$/) ?? [];
+  if (!id) throw new Refused(404, "not-found");
+  const row = await own(request, env, id).catch((error) => {
+    if (part === "time") return own(request, env, id, "bill_key"); // someone who comes back with their private link
+    throw error;
+  });
+
+  if (method === "PUT" && !part) {
+    if (!["started", "paid"].includes(row.status)) throw new Refused(409, "already-booked");
+    const data = await body(request);
+    const d = details(data);
+    await env.DB.prepare("UPDATE bookings SET first=?, last=?, phone=?, email=?, message=? WHERE id=?").bind(d.first, d.last, d.phone, d.email, d.message, id).run();
+    return json({ ok: true });
+  }
+
+  if (part === "pay" && byStripe) {
+    let answer;
+    if (method === "GET") answer = await standing(env, row);
+    else if (method === "POST") {
+      if (row.status === "cancelled") throw new Refused(409, "already-booked");
+      const { plan } = await body(request);
+      const deposit = plan === "deposit" && depositFor(row, HOURS, Date.now());
+      if (plan === "deposit" && !deposit) throw new Refused(409, "no-deposit");
+      answer = row.payment ? { state: "paid" } : await paymentPage(env, row, origin, deposit || row.total);
+    } else throw new Refused(405, "method");
+    if (answer.state !== "paid") return json({ state: answer.state, url: method === "POST" ? answer.url : undefined });
+    const { payments, owed, due } = await moneyOf(env, row);
+    return json({ state: "paid", receipt: payments[0]?.receipt, paid: payments[0]?.amount, owed, due, day: row.day, time: row.time });
+  }
+
+  if (method === "PUT" && part === "slip" && !byStripe) {
+    if (!["started", "paid"].includes(row.status)) throw new Refused(409, "already-booked");
+    const size = +(request.headers.get("Content-Length") ?? 0);
+    if (!size) throw new Refused(411, "no-file");
+    if (size > SLIP_LIMIT) throw new Refused(413, "slip-size");
+    const file = await request.arrayBuffer();
+    const type = file.byteLength <= SLIP_LIMIT && pictureType(new Uint8Array(file, 0, Math.min(16, file.byteLength)));
+    if (!type) throw new Refused(415, "slip-type");
+    const name = `${id}/${crypto.randomUUID()}`;
+    await env.SLIPS.put(name, file, { httpMetadata: { contentType: type } });
+    await env.DB.prepare("UPDATE bookings SET slip=?, status='paid' WHERE id=?").bind(name, id).run();
+    if (row.slip) await env.SLIPS.delete(row.slip);
+    log("slip received", { id });
+    return json({ ok: true });
+  }
+
+  // The date is chosen once the money or the slip is here.
+  if (method === "POST" && part === "time") {
+    if (row.status !== "paid") throw new Refused(409, row.status !== "started" ? "already-booked" : byStripe ? "not-paid" : "no-slip");
+    const { day, time } = await body(request);
+    if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
+    await setTime(env, row, day, time, site.booking.perDay);
+    log("time booked", { id });
+    ctx.waitUntil(Promise.all([sync(env, id, origin), tellBooked(env, row, day, time, origin)]));
+    const { owed, due } = await moneyOf(env, { ...row, day, time });
+    return json({ ok: true, day, time, owed, due });
+  }
+  throw new Refused(405, "method");
+}
+
+// Stripe calls this when a payment arrives or a refund moves. If we fail, Stripe tries again for three days.
+async function fromStripe(request, env, ctx, origin) {
+  if (request.method !== "POST" || !byStripe) throw new Refused(405, "method");
+  if (!env.STRIPE_KEY || !env.STRIPE_WEBHOOK_SECRET) throw new Error("Stripe is not connected");
+  let event;
+  try {
+    event = await readMessage(env, request);
+  } catch {
+    throw new Refused(400, "signature");
+  }
+  const { failed } = await hear(env, event);
+  if (failed) ctx.waitUntil(note(env, "คืนเงินไม่สำเร็จ", `มีการคืนเงินที่ไม่สำเร็จ เงินกลับเข้าบัญชี Stripe แล้ว ดูได้ที่ ${origin}/admin/`));
+  return json({ received: true });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === "/api/stripe") return await fromStripe(request, env, ctx, url.origin); // checked by its signature instead
+      // Changes must come from this site's own pages.
+      if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") !== url.origin) throw new Refused(403, "origin");
+      const [, picture] = url.pathname.match(/^\/pictures\/([\w-]{36})$/) ?? [];
+      if (picture && request.method === "GET") {
+        const file = await livePicture(env, picture);
+        if (file) return file;
+      }
+      if (isPage(url.pathname)) return request.method === "GET" ? await livePage(request, env, url.pathname) : await env.ASSETS.fetch(request);
+      if (/^\/admin(\/|$)/.test(url.pathname)) return await backOffice(request, env, ctx, url);
+      return await client(request, env, ctx, url.pathname);
+    } catch (error) {
+      if (error instanceof Refused) return json({ error: error.code }, error.status);
+      console.error(JSON.stringify({ message: "failed", path: url.pathname.replace(/[\w-]{36}/, ":id"), error: String(error) }));
+      return json({ error: "server" }, 500);
+    }
+  },
+
+  // Every night: retry calendar changes that failed, then forget what is no longer needed.
+  // The privacy policy quotes the same number of days.
+  async scheduled(event, env) {
+    if (event.cron === REMIND_AT) return remind(env);
+    const now = Date.now();
+    const late = await env.DB.prepare("SELECT id FROM bookings WHERE day >= ? AND status <> 'started' AND synced IS NOT status LIMIT 50").bind(bangkokDay(now)).all();
+    for (const { id } of late.results) await sync(env, id, site.url ?? "");
+    const { results } = await env.DB.prepare(
+      "SELECT * FROM bookings WHERE CASE WHEN slip IS NULL AND payment IS NULL AND by_hand=0 THEN created_at < ? ELSE created_at < ? AND (day IS NULL OR day < ?) END LIMIT 500",
+    )
+      .bind(new Date(now - site.keep.unfinishedDays * 864e5).toISOString(), new Date(now - site.keep.finishedDays * 864e5).toISOString(), bangkokDay(now, -site.keep.finishedDays))
+      .all();
+    for (const row of results) if (row.day && row.status !== "cancelled" && connected(env)) await dropEvent(env, row);
+    await erase(env, results);
+    await forgetOld(env, bangkokDay(now, -site.keep.visitDays));
+    // What a client wrote is for preparing the session, so it goes long before the rest.
+    await env.DB.prepare("UPDATE bookings SET message='' WHERE message<>'' AND (day < ? OR (day IS NULL AND status='cancelled'))").bind(bangkokDay(now, -site.keep.messageDays)).run();
+    await tidy(env, now);
+    log("old records erased", { count: results.length });
+  },
+};

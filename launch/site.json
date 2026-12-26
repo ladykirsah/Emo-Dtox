@@ -1,0 +1,64 @@
+{
+  "live": false,
+  "url": null,
+  "emotions": 1,
+  "price": 15900,
+  "contact": {
+    "phone": null,
+    "email": null,
+    "line": null,
+    "facebook": null,
+    "instagram": null,
+    "address": null
+  },
+  "payment": "stripe",
+  "deposit": { "amount": 5000, "balanceHoursBefore": 24 },
+  "payee": null,
+  "booking": {
+    "openDays": [1, 2, 3, 4, 5, 6],
+    "times": [
+      "10:00",
+      "13:30",
+      "17:00"
+    ],
+    "daysAhead": 30,
+    "noticeDays": 2,
+    "perDay": 2,
+    "length": 180,
+    "gap": 30,
+    "googleCalendar": true
+  },
+  "coach": {
+    "story": null,
+    "certificates": [
+      { "short": "The Clearing Coach", "title": "The Clearing Coach", "by": "Love Life Studio", "year": 2026 },
+      { "short": "Certified Trainer of NLP", "title": "Certified Trainer of Neuro-Linguistic Programming", "by": "Life Lab Academy", "year": 2026, "picture": "certificate-1" },
+      { "short": "Certified Master Practitioner of NLP", "title": "Certified Master Practitioner of Neuro-Linguistic Programming", "by": "Life Lab Academy", "year": 2025 },
+      { "short": "Master Practitioner Training of Time Line Therapy®", "title": "Master Practitioner Training of Time Line Therapy®", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Master Hypnotherapist Certification Training", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Certified Master Practitioner of Neuro-Linguistic Programming Coaching", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Certified Master Practitioner of the Science of Psycho-Linguistic", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Certified Practitioner of Neuro-Linguistic Programming", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Practitioner Training of Time Line Therapy®", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Practitioner Hypnotherapist Certification Training", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Certified Practitioner of Neuro-Linguistic Programming Coaching", "by": "Life Lab Academy", "year": 2025 },
+      { "title": "Certified Practitioner of the Science of Psycho-Linguistic", "by": "Life Lab Academy", "year": 2025 }
+    ]
+  },
+  "session": {
+    "place": { "th": "ออนไลน์ผ่าน Zoom หรือ Google Meet เป็นภาษาไทย", "en": "Online, by Zoom or Google Meet, in Thai" },
+    "changes": null,
+    "followUp": { "th": "ถามเพิ่มเติมทาง LINE OA ได้ และโค้ชอาจชวนนัดคุยติดตามผล ถ้าคุณต้องการ", "en": "You can ask questions on LINE OA, and the coach may suggest a follow-up talk if you would like one" }
+  },
+  "reviewsAllowed": false,
+  "keep": {
+    "unfinishedDays": 30,
+    "finishedDays": 365,
+    "visitDays": 180,
+    "messageDays": 30,
+    "activityDays": 365
+  },
+  "tracking": { "googleAnalytics": null, "metaPixel": null },
+  "legalApproved": false,
+  "textApproved": false
+}
