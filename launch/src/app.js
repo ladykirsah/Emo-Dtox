@@ -98,48 +98,48 @@
     new ResizeObserver(look).observe(row);
   }
 
-  // Time, details, payment, done. The step is kept in this tab, because phones often reload
+  // Details, payment, date, done. The step is kept in this tab, because phones often reload
   // the page after a trip to the banking app.
   const picked = {};
   let ticket = JSON.parse(store.getItem("booking") ?? "null");
   let days;
-  const keep = (more) => store.setItem("booking", JSON.stringify((ticket = { ...ticket, ...more })));
+  // From the payment until a date is chosen, this browser keeps the booking number after the tab is closed too.
+  // It holds no name, phone number or email.
+  const keep = (more) => {
+    store.setItem("booking", JSON.stringify((ticket = { ...ticket, ...more })));
+    const { id, key, bill, paid, slip, offer, plan, day, asked } = ticket;
+    if (day) later.removeItem("undated");
+    else if (paid || slip || asked) later.setItem("undated", JSON.stringify({ id, key, bill, paid, slip, offer, plan, asked }));
+  };
   const forget = () => {
     ticket = null;
     store.removeItem("booking");
+    later.removeItem("undated");
   };
   // Heard by visits.js, which keeps it only for people who agreed to be counted.
   const mark = (what) => document.dispatchEvent(new CustomEvent("mark", { detail: what }));
-  const panes = ["f3", "f1", "f2", "f4"].map($);
+  const panes = ["f1", "f2", "f3", "f4"].map($);
 
   const troubles = {
     offline: ["เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง", "No connection. Check your internet and press again."],
     "slow-down": ["ส่งถี่เกินไป รอหนึ่งนาทีแล้วกดอีกครั้ง", "Too many tries. Wait a minute and press again."],
     taken: ["เวลานี้เพิ่งมีคนจองไป เลือกเวลาอื่นได้เลย", "Someone has just taken that time. Please choose another."],
-    lost: [
-      "เราได้รับเงินของคุณแล้ว แต่เงินเข้าหลังหมดเวลาที่กันไว้ และเวลานั้นมีคนจองไปแล้ว เลือกเวลาใหม่ได้เลย ไม่ต้องจ่ายเพิ่ม",
-      "We have your payment, but it arrived after your held time ran out and someone else took it. Please choose another time. There is nothing more to pay.",
-    ],
-    lostSlip: [
-      "เราได้รับสลิปของคุณแล้ว แต่เวลาที่เลือกไว้มีคนจองไปแล้ว เลือกเวลาใหม่ได้เลย ไม่ต้องจ่ายเพิ่ม",
-      "We have your slip, but someone else took your time. Please choose another. There is nothing more to pay.",
-    ],
     price: ["ราคาบนเว็บเพิ่งเปลี่ยน โหลดหน้านี้ใหม่เพื่อดูราคาล่าสุดก่อนจอง", "The price has just changed. Reload this page to see the new one before you book."],
-    "no-deposit": ["นัดนี้ใกล้เกินกว่าจะจ่ายมัดจำก่อน เลือกจ่ายเต็มจำนวน หรือเปลี่ยนเวลา", "This session is too soon for a deposit. Pay in full, or change the time."],
+    "no-deposit": ["ตอนนี้จ่ายมัดจำก่อนไม่ได้ เลือกจ่ายเต็มจำนวน", "A deposit is not possible right now. Please pay in full."],
     changed: ["การจองนี้เพิ่งมีการเปลี่ยนแปลง กดอีกครั้ง", "This booking has just changed. Please press again."],
     calendar: ["ตอนนี้ดูเวลาว่างไม่ได้ อีกสักครู่กดอีกครั้ง", "We cannot see the free times right now. Press again in a moment."],
     "slip-type": ["ไฟล์นี้เปิดไม่ได้ ใช้รูป JPG, PNG, WebP หรือ HEIC", "We cannot open that file. Use a JPG, PNG, WebP or HEIC picture."],
     "slip-size": ["รูปใหญ่เกิน 8 MB ลองส่งเป็นภาพหน้าจอ", "That picture is over 8 MB. Try a screenshot instead."],
-    unpaid: ["ยังไม่มีการชำระเงิน เรายังกันเวลาไว้ให้ กดชำระเงินเมื่อพร้อม", "Nothing has been paid yet. Your time is still held. Press the button when you are ready."],
+    unpaid: ["ยังไม่มีการชำระเงิน กดชำระเงินเมื่อพร้อม", "Nothing has been paid yet. Press the button when you are ready."],
     waiting: ["ธนาคารกำลังยืนยันการชำระเงิน ไม่ต้องจ่ายซ้ำ อีกสักครู่กดปุ่มนี้อีกครั้ง", "Your bank is still confirming the payment. Do not pay again. Press the button again in a moment."],
     "not-paid": ["ชำระเงินก่อน แล้วจึงเลือกเวลา", "Please pay first, then choose a time."],
     "no-slip": ["ส่งรูปสลิปก่อน แล้วจึงเลือกเวลา", "Send your slip first, then choose a time."],
     "already-booked": ["การจองนี้เสร็จแล้ว หากต้องการแก้ไข กรุณาติดต่อเรา", "This booking is already complete. Contact us to change it."],
-    "not-found": ["ไม่พบการจองนี้แล้ว กรุณาเลือกเวลาและกรอกข้อมูลใหม่", "We can no longer find this booking. Please choose a time and fill in your details again."],
+    "not-found": ["ไม่พบการลงทะเบียนนี้แล้ว กรุณากรอกข้อมูลใหม่ ถ้าชำระเงินไปแล้ว ไม่ต้องจ่ายซ้ำ ติดต่อเราได้เลย", "We can no longer find this registration. Please fill in your details again. If you have already paid, do not pay again. Contact us instead."],
     server: ["ระบบขัดข้อง กดอีกครั้ง หากยังไม่ได้ กรุณาติดต่อเรา", "Something went wrong on our side. Press again, or contact us if it keeps happening."],
   };
   // Runs one step: locks its button, and puts any trouble in words beside it.
-  async function run(form, note, work) {
+  async function run(form, note, work, quietly) {
     const button = form.querySelector(".btn");
     $(note).textContent = "";
     button.disabled = true;
@@ -147,12 +147,13 @@
     try {
       await work();
     } catch (error) {
-      if (error.message === "not-found") forget();
-      // A time or a booking that is gone can only be mended in the first step.
-      if (["taken", "not-found"].includes(error.message) && step) {
-        go(0);
-        note = "pick-e";
-      } else if (error.message === "taken" || error.message === "calendar") await load().catch(() => {});
+      if (error.message === "not-found") {
+        forget();
+        go(0, quietly);
+        note = "f1-e";
+      } else if (["taken", "calendar"].includes(error.message)) await load().catch(() => {});
+      // The coach may have chosen the date with them on LINE in the meantime.
+      else if (error.message === "already-booked" && step === 2 && (await catchUp().catch(() => {}))) return;
       $(note).textContent = say(...(troubles[error.message] ?? troubles.server));
     } finally {
       button.disabled = false;
@@ -162,12 +163,12 @@
   function loosen() {
     const valid = Object.values(rules).filter(([ok], i) => ok($(Object.keys(rules)[i]))).length;
     const chosen = (picked.day !== undefined) + (picked.time !== undefined);
-    const at = [0.12 * chosen, 0.36 + 0.056 * valid, 0.7 + 0.14 * ($("slip")?.files.length ? 1 : 0), 1][step];
+    const at = [0.056 * valid, 0.36 + 0.14 * ($("slip")?.files.length ? 1 : 0), 0.7 + 0.12 * chosen, 1][step];
     $("stepRail").style.setProperty("--at", at);
   }
   function go(to, quietly) {
     step = to;
-    if (to) mark([, "step:details", "step:pay", "booked"][to]);
+    if (to) mark([, "step:pay", "step:date", "booked"][to]);
     keep({ step });
     panes.forEach((p, i) => (p.hidden = i !== to));
     [...$("steps").children].forEach((li, i) => {
@@ -179,9 +180,8 @@
       drawDone();
       if (!quietly) setTimeout(() => celebrate($("stepRail")), 650);
     }
-    if (to === 0) lookUp();
-    if (to === 2) offerPlans();
-    if (to === 1 || to === 2) for (const el of document.querySelectorAll(".chosen b")) el.textContent = moment();
+    if (to === 1) offerPlans();
+    if (to === 2) lookUp();
     if (quietly) return;
     panes[to].querySelector("h3").focus({ preventScroll: true });
     $("panel").scrollIntoView({ block: "start" });
@@ -224,17 +224,21 @@
     run(e.target, "f1-e", async () => {
       const details = { lang: say("th", "en"), consent: true, website: $("website").value };
       for (const id of ["first", "last", "phone", "email", "message"]) details[id] = $(id).value;
-      Object.assign(details, { day: ticket.day, time: ticket.time });
-      if (ticket.id) await api.update(ticket, details);
+      if (ticket?.id) await api.update(ticket, details);
       else keep({ offer: $("price").dataset.offer, ...(await api.register({ ...details, offer: $("price").dataset.offer })) });
       keep({ name: `${details.first.trim()} ${details.last.trim()}`, email: details.email.trim() });
-      go(2);
+      go(1);
     });
   };
   $("f2").onsubmit = (e) => {
     e.preventDefault();
     if (!$("slip") || $("slip").files.length) mark("step:paypage");
-    if (!$("slip")) return run(e.target, "f2-e", async () => settle(await api.pay(ticket, plan())));
+    if (!$("slip"))
+      return run(e.target, "f2-e", async () => {
+        const answer = await api.pay(ticket, plan());
+        keep({ asked: Date.now() });
+        settle(answer);
+      });
     const [file] = $("slip").files;
     if (!file) {
       $("f2-e").textContent = say("แนบรูปสลิปโอนเงินก่อน", "Add your payment slip first");
@@ -242,22 +246,22 @@
     }
     run(e.target, "f2-e", async () => {
       if (file.size > 8 * 1024 * 1024) throw new Error("slip-size");
-      const { day, time } = await api.slip(ticket, file);
-      keep({ slip: true, day, time });
-      finish();
+      await api.slip(ticket, file);
+      keep({ slip: true });
+      go(2);
     });
   };
 
   // Stripe's own page takes the payment, then sends the client back here.
   function settle({ state, url, receipt, paid, owed, due, day, time }) {
     if (state === "paid") {
-      keep({ paid: true, receipt, sum: paid, owed, due, day, time });
-      finish();
+      keep({ paid: true, receipt, sum: paid, owed, due, ...(day && { day, time }) });
+      go(day ? 3 : 2);
     } else if (url) location.assign(url);
     else throw new Error(state === "waiting" ? "waiting" : "unpaid");
   }
 
-  // The whole price, or a deposit while there is still time to pay the rest. The server checks this again.
+  // The whole price, or a deposit first. The server checks this again.
   const baht = (satang) => (satang / 100).toLocaleString("en-US") + say(" บาท", " THB");
   const clock = (ms) => {
     const at = new Date(ms + 7 * 3600e3).toISOString();
@@ -273,34 +277,38 @@
   function offerPlans() {
     if (!$("plan")) return;
     const [price, deposit] = showOffer();
-    const due = Date.parse(`${ticket.day}T${ticket.time}:00+07:00`) - $("plan").dataset.hours * 3600e3;
-    const offered = deposit && due > Date.now();
+    const { hours } = $("plan").dataset;
+    const offered = deposit > 0;
     $("planDeposit").hidden = !offered;
-    if (offered) $("planRest").textContent = say(`อีก ${baht(price - deposit)} จ่ายภายใน${clock(due)}`, `Then ${baht(price - deposit)} by ${clock(due)}`);
+    if (offered) $("planRest").textContent = say(`อีก ${baht(price - deposit)} จ่ายก่อนวันนัด ${hours} ชั่วโมง`, `Then ${baht(price - deposit)}, ${hours} hours before your session`);
     document.querySelector(`[name=plan][value=${offered && ticket.plan === "deposit" ? "deposit" : "full"}]`).checked = true;
   }
   $("plan")?.addEventListener("change", () => keep({ plan: plan() }));
 
-  // The money can arrive after the held time has gone to someone else. Then only the time is chosen again.
-  const finish = () => go(ticket.day ? 3 : 0);
+  // Someone who has paid and comes back later, in this browser or with their private link, goes on to the date.
+  // The answer says whether the page moved on.
+  async function catchUp(quietly) {
+    const { status, day, time, owed, due, total, payments } = await api.bill(ticket.id, ticket.bill);
+    if (status === "cancelled") throw new Error("not-found");
+    keep({ paid: true, offer: ticket.offer ?? total / 100 + "/0", receipt: payments[0]?.receipt, sum: payments[0]?.amount, owed, due, ...(day && { day, time }) });
+    go(day ? 3 : 2, quietly);
+    return !!day;
+  }
 
   const dayName = (day, style) => new Date(day + "T00:00:00Z").toLocaleDateString(say("th-TH", "en-GB"), { timeZone: "UTC", weekday: style, day: "numeric", month: style });
   const moment = () => dayName(ticket.day, "long") + say(" เวลา ", " at ") + ticket.time;
   async function load() {
-    ({ days } = await api.times(ticket?.id && ticket).catch((error) => {
-      if (error.message !== "not-found") throw error;
-      forget();
-      return api.times();
-    }));
-    $("pickGo").textContent = ticket?.paid || ticket?.slip ? say("จองเวลานี้", "Book this time") : say("ไปกรอกข้อมูล", "Continue to your details");
+    $("pickSay").textContent = ticket.slip
+      ? say("ได้รับสลิปแล้ว ขอบคุณค่ะ เลือกวันและเวลาที่สะดวกได้เลย", "We have your slip, thank you. Choose a day and time that suit you.")
+      : ticket.owed
+        ? say("ได้รับมัดจำแล้ว ขอบคุณค่ะ เลือกวันและเวลาที่สะดวกได้เลย", "We have your deposit, thank you. Choose a day and time that suit you.")
+        : say("ชำระเงินเรียบร้อย ขอบคุณค่ะ เลือกวันและเวลาที่สะดวกได้เลย", "Your payment is complete, thank you. Choose a day and time that suit you.");
+    ({ days } = await api.times());
     if (!days.some((d) => d.day === picked.day && d.times.includes(picked.time))) delete picked.time;
     if (!days.some((d) => d.day === picked.day)) delete picked.day;
     $("pickBody").hidden = !days.length;
     if (!days.length)
-      $("pick-e").textContent = ticket?.paid || ticket?.slip
-        ? say("ตอนนี้ยังไม่มีเวลาว่าง เราได้รับเงินของคุณแล้ว ทักโค้ชแก้วทาง LINE OA ได้เลย", "There are no free times right now. We have your payment. Please message Coach Kaew on LINE OA.")
-        : say("ตอนนี้ยังไม่มีเวลาว่าง ทักโค้ชแก้วทาง LINE OA ได้เลย", "There are no free times right now. Please message Coach Kaew on LINE OA.");
-    else if (ticket?.paid || ticket?.slip) $("pick-e").textContent = say(...troubles[ticket.paid ? "lost" : "lostSlip"]);
+      $("pick-e").textContent = say("ตอนนี้ยังไม่มีเวลาว่าง เงินของคุณอยู่กับเราเรียบร้อย ทักโค้ชแก้วทาง LINE OA เพื่อนัดวันได้เลย", "There are no free times right now. Your payment is safe with us. Please message Coach Gaew on LINE OA to set a date.");
     drawPicks();
     loosen();
   }
@@ -335,10 +343,17 @@
         if (!days.find((d) => d.day === value).times.includes(picked.time)) delete picked.time;
         drawTimes();
       }
+      warnSoon();
       loosen();
     };
     label.append(input, name);
     return label;
+  }
+  // After a deposit, a day this close means the rest is due straight away. They should know before they book.
+  function warnSoon() {
+    if (!ticket.owed || !$("plan") || !picked.day || !picked.time) return;
+    if (Date.parse(`${picked.day}T${picked.time}:00+07:00`) - $("plan").dataset.hours * 3600e3 > Date.now()) return;
+    $("pick-e").textContent = say(`วันนี้ใกล้แล้ว ถ้าจองเวลานี้ กรุณาจ่ายส่วนที่เหลือ ${baht(ticket.owed)} ทันทีหลังจอง`, `This is very soon. If you book it, please pay the other ${baht(ticket.owed)} straight after booking.`);
   }
   function drawTimes() {
     const day = days.find((d) => d.day === picked.day);
@@ -353,15 +368,10 @@
       $("pick-e").textContent = say("เลือกทั้งวันและเวลาก่อนจอง", "Choose both a day and a time");
       return;
     }
-    // Someone who has already paid only needs a new time.
-    if (ticket?.paid || ticket?.slip)
-      return run(e.target, "pick-e", async () => {
-        const { day, time } = await api.book(ticket, picked.day, picked.time);
-        keep({ day, time });
-        go(3);
-      });
-    keep(picked);
-    go(1);
+    run(e.target, "pick-e", async () => {
+      keep(await api.book(ticket, picked.day, picked.time));
+      go(3);
+    });
   };
   function drawDone() {
     showOffer();
@@ -377,8 +387,9 @@
         );
     $("billNo").textContent = "GA-" + ticket.id.slice(0, 8).toUpperCase();
     $("billName").textContent = ticket.name ?? "";
+    $("billName").parentElement.hidden = !ticket.name; // not known when they come back with their link
     $("billState").textContent = paid ? (owed ? say("จ่ายมัดจำแล้ว", "Deposit paid") : say("ชำระแล้ว", "Paid")) : say("รอตรวจสลิป", "Slip being checked");
-    $("mail").hidden = !paid;
+    $("mail").hidden = !paid || !ticket.email;
     $("mailTo").textContent = ticket.email ?? "";
     $("open").hidden = !paid;
     $("receipt").href = receipt ?? billLink();
@@ -388,7 +399,7 @@
     $("keepBill").textContent = say("คัดลอกลิงก์ของคุณ", "Copy your private link");
     $("keepNote").textContent = say("ลิงก์นี้ใช้เปิดบิลและจ่ายส่วนที่เหลือ เก็บไว้เฉพาะตัว", "Use the link to open your bills and pay the rest. Keep it to yourself.");
     $("restSum").textContent = baht(owed);
-    $("restDue").textContent = say("จ่ายภายใน", "Pay by ") + clock(ticket.due);
+    $("restDue").textContent = ticket.due > Date.now() ? say("จ่ายภายใน", "Pay by ") + clock(ticket.due) : say("ถึงกำหนดแล้ว กรุณาจ่ายวันนี้", "Due now. Please pay today.");
     $("restPay").href = billLink();
     $("billPaid").lastElementChild.textContent = baht(ticket.sum);
     $("billOwed").lastElementChild.textContent = baht(owed);
@@ -434,39 +445,42 @@
     Promise.allSettled(flights).then(() => layer.remove());
   }
 
-  // Pick up where this tab left off; otherwise look up the free times when the form comes near.
-  if (ticket?.day) Object.assign(picked, { day: ticket.day, time: ticket.time });
-  if (ticket?.step)
-    try {
-      go(ticket.step, true);
-    } catch {
-      // What this tab kept no longer fits the page. The first step always works.
-      forget();
-      go(0, true);
-    }
-  // Back from the payment page. The address says so, but only the server knows whether money arrived.
-  const back = new URLSearchParams(location.search).get("pay");
-  if (back) {
-    history.replaceState(null, "", location.pathname + location.hash);
-    if (ticket?.step === 2) run($("f2"), "f2-e", async () => settle(await api.payment(ticket)));
-    else if (!ticket) $("pick-e").textContent = say("ถ้าชำระเงินไปแล้ว นัดของคุณบันทึกแล้ว ไม่ต้องจองหรือจ่ายซ้ำ ดูใบเสร็จในอีเมล หรือติดต่อเรา", "If you have already paid, your booking is saved. Do not book or pay again. Check your email for the receipt, or contact us.");
+  // A private link, /#book=<booking>.<key>, opens the date step. The key leaves the address at once.
+  const [, linked, bill] = location.hash.match(/^#book=([\w-]+)\.([\w-]+)$/) ?? [];
+  if (linked) {
+    history.replaceState(null, "", location.pathname + "#start");
+    if (ticket?.id !== linked) ticket = { id: linked, bill, paid: true };
+    $("panel").scrollIntoView({ block: "start" });
   }
-  // The open times load on the way past, and push down whatever a visitor was jumping to below them. So jump again.
-  let bound = { to: $(location.hash.slice(1)), at: Date.now() };
-  for (const sign of ["wheel", "touchmove", "keydown"]) addEventListener(sign, () => (bound = {}), { passive: true });
-  addEventListener("click", ({ target }) => {
-    const link = target.closest('a[href^="#"]');
-    if (link) bound = { to: $(link.hash.slice(1)), at: Date.now() };
-  });
-  const arriveAgain = () => {
-    if (bound.to && Date.now() - bound.at < 5000 && $("panel").compareDocumentPosition(bound.to) & Node.DOCUMENT_POSITION_FOLLOWING) bound.to.scrollIntoView();
-  };
-  new IntersectionObserver(
-    ([{ isIntersecting }], watch) => {
-      if (!isIntersecting) return;
-      watch.disconnect();
-      if (!days) lookUp().then(arriveAgain);
-    },
-    { rootMargin: "600px" },
-  ).observe($("panel"));
+  // Pick up where this tab left off, or where this browser left off after paying.
+  const undated = !ticket?.id && JSON.parse(later.getItem("undated") ?? "null");
+  if (undated) ticket = undated;
+  const { step: was, id, paid, slip, day } = ticket ?? {};
+  const back = new URLSearchParams(location.search).get("pay");
+  if (back) history.replaceState(null, "", location.pathname + location.hash);
+  try {
+    if (id && day) go(3, true);
+    else if (id && slip) go(2, true);
+    else if (id && paid) {
+      go(2, true);
+      run($("f3"), "pick-e", () => catchUp(true), true); // the coach may have set a date since
+    } else if (undated) {
+      // They went to pay and closed the page. Only the server knows whether the money arrived.
+      api.payment(ticket).then(
+        (answer) => (answer.state === "paid" ? settle(answer) : (ticket = null)),
+        ({ message }) => (message === "not-found" ? forget() : (ticket = null)),
+      );
+    } else if (id && was === 1) {
+      go(1, true);
+      // Back from the payment page. The address says so, but only the server knows whether money arrived.
+      if (back) run($("f2"), "f2-e", async () => settle(await api.payment(ticket)));
+    } else {
+      if (ticket) forget();
+      if (back) $("f1-e").textContent = say("ถ้าชำระเงินไปแล้ว เงินของคุณบันทึกแล้ว ไม่ต้องจ่ายซ้ำ ติดต่อเราเพื่อเลือกวันนัด", "If you have already paid, your payment is saved. Do not pay again. Contact us to choose your date.");
+    }
+  } catch {
+    // What this tab kept no longer fits the page. The first step always works.
+    forget();
+    go(0, true);
+  }
 }

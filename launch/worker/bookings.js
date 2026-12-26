@@ -4,8 +4,7 @@ import { busy, connected, dropEvent, outsideBusy, putEvent } from "./calendar.js
 import { workingTimes } from "./hours.js";
 import { bangkokDay, openTimes } from "./times.js";
 
-export const AHEAD = { noticeDays: 0, daysAhead: 366 }; // the coach adds bookings from LINE by hand, often far ahead
-export const HOLD = 35 * 60e3; // how long a chosen time is kept for someone who has not paid; the site says 30 minutes
+export const AHEAD = { noticeDays: 0, daysAhead: 366, perDay: null }; // the coach adds bookings from LINE by hand, often far ahead
 
 export class Refused extends Error {
   constructor(status, code) {
@@ -46,16 +45,13 @@ export function details(data) {
   return d;
 }
 
-// Free means: a working time, not booked or held here, and clear in the coach's calendar.
-// A client's own unpaid hold does not stand in their way, even if they start again in a new tab.
+// Free means: a working time, not booked here, and clear in the coach's calendar.
 // If the calendar cannot be read we offer nothing, rather than a time that may be taken.
 // The coach may book sooner and further ahead than clients can.
 export async function free(env, me = {}, coach = false) {
   const now = Date.now();
-  const { results } = await env.DB.prepare(
-    "SELECT day, time FROM bookings WHERE day >= ? AND status <> 'cancelled' AND id IS NOT ? AND NOT (status = 'started' AND (hold < ? OR (phone IS ? AND email IS ?)))",
-  )
-    .bind(bangkokDay(now), me.id ?? null, now, me.phone ?? null, me.email ?? null)
+  const { results } = await env.DB.prepare("SELECT day, time FROM bookings WHERE day >= ? AND status <> 'cancelled' AND id IS NOT ?")
+    .bind(bangkokDay(now), me.id ?? null)
     .all();
   const rules = { ...(await workingTimes(env)), ...(coach && AHEAD) };
   const days = openTimes(rules, now, results);
@@ -71,48 +67,15 @@ export async function free(env, me = {}, coach = false) {
 
 export const offers = (days, day, time) => days.some((d) => d.day === day && d.times.includes(time));
 
-// Takes a time for one booking, together with whatever else that change writes down. Times whose hold
-// has run out are let go first, and so are other unpaid holds of the same person.
-export async function claim(env, me, statement) {
-  const letGo = env.DB.prepare("UPDATE bookings SET want=day || ' ' || time, day=NULL, time=NULL, hold=NULL WHERE status='started' AND day IS NOT NULL AND id IS NOT ? AND (hold < ? OR (phone IS ? AND email IS ?))").bind(me.id, Date.now(), me.phone, me.email);
+// Takes a time for one booking, together with whatever else that change writes down.
+// The database lets nobody else have the same time.
+export async function claim(statement) {
   try {
-    return (await env.DB.batch([letGo, statement]))[1].meta.changes > 0;
+    return (await statement.run()).meta.changes > 0;
   } catch (error) {
     if (String(error).includes("UNIQUE")) throw new Refused(409, "taken");
     throw error;
   }
-}
-
-// Keeps a time for someone who has not paid yet.
-export async function hold(env, row, day, time) {
-  if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
-  // A payment page may already be open for longer than this hold, so never shorten one.
-  const until = Date.now() + HOLD;
-  const done = await claim(env, row, env.DB.prepare("UPDATE bookings SET day=?, time=?, want=NULL, hold=MAX(COALESCE(hold, 0), ?) WHERE id=? AND status='started'").bind(day, time, until, row.id));
-  if (!done) throw new Refused(409, "changed");
-}
-
-// Once the money or the slip is here, the held time becomes an appointment. If the hold had already run out,
-// the client still gets the time when nobody else took it. Otherwise they choose again without paying again.
-// Safe to call twice: Stripe's message and the client's return often arrive together.
-export async function secure(env, ctx, id, origin) {
-  const read = () => env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first();
-  const row = await read();
-  const [day, time] = row?.day ? [row.day, row.time] : (row?.want?.split(" ") ?? []);
-  if (row?.status !== "paid" || !day) return row;
-  try {
-    if (!(row.day && row.hold >= Date.now()) && !offers(await free(env, row), day, time)) throw new Refused(409, "taken");
-    await setTime(env, row, day, time);
-    log("time booked", { id });
-    ctx.waitUntil(Promise.all([sync(env, id, origin), tellBooked(env, row, day, time, origin)]));
-  } catch (error) {
-    if (!["taken", "changed"].includes(error.code)) throw error;
-    if (error.code === "taken") {
-      const { meta } = await env.DB.prepare("UPDATE bookings SET day=NULL, time=NULL, hold=NULL, want=NULL WHERE id=? AND status='paid' AND day IS ? AND want IS ?").bind(id, row.day, row.want).run();
-      if (meta.changes) ctx.waitUntil(note(env, "ชำระแล้ว แต่เวลาที่เลือกไม่ว่างแล้ว", `มีลูกค้าชำระเงินหลังหมดเวลาที่กันไว้ และเวลานั้นมีคนจองไปแล้ว ลูกค้าเลือกเวลาใหม่ได้เองบนเว็บ หรือเลือกให้ได้ที่ ${origin}/admin/`));
-    }
-  }
-  return read();
 }
 export const tellBooked = (env, row, day, time, origin) => note(env, `จองใหม่: ${day} ${time}`, `มีการจองใหม่ วันที่ ${day} เวลา ${time}\n${row.payment ? "ชำระเงินผ่าน Stripe แล้ว ดูได้ที่" : "ดูสลิปและยืนยันได้ที่"} ${origin}/admin/`);
 
@@ -120,7 +83,7 @@ export const tellBooked = (env, row, day, time, origin) => note(env, `จอง�
 export async function sync(env, id, origin) {
   if (!site.booking.googleCalendar || !connected(env)) return false;
   const row = await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first();
-  if (!row?.day || row.status === "started") return true; // a hold is not an appointment yet
+  if (!row?.day) return true;
   try {
     await (row.status === "cancelled" ? dropEvent(env, row) : putEvent(env, row, site.booking.length, origin));
     await env.DB.prepare("UPDATE bookings SET synced=status WHERE id=?").bind(id).run();
@@ -132,9 +95,10 @@ export async function sync(env, id, origin) {
 }
 
 // Money that Stripe has confirmed makes the appointment firm. A slip still waits for the coach.
-export async function setTime(env, row, day, time) {
+// `perDay` keeps two clients who choose at the same moment from filling a day beyond its limit.
+export async function setTime(env, row, day, time, perDay = null) {
   const status = row.status !== "paid" ? row.status : row.payment ? "confirmed" : "booked";
-  const done = await claim(env, row, env.DB.prepare("UPDATE bookings SET day=?, time=?, status=?, hold=NULL, want=NULL, synced=NULL WHERE id=? AND status=? AND day IS ? AND time IS ?").bind(day, time, status, row.id, row.status, row.day, row.time));
+  const done = await claim(env.DB.prepare("UPDATE bookings SET day=?1, time=?2, status=?3, synced=NULL WHERE id=?4 AND status=?5 AND day IS ?6 AND time IS ?7 AND (?8 IS NULL OR (SELECT COUNT(*) FROM bookings WHERE day=?1 AND status<>'cancelled' AND id<>?4) < ?8)").bind(day, time, status, row.id, row.status, row.day, row.time, perDay));
   if (!done) throw new Refused(409, "changed"); // someone else changed this booking a moment ago
 }
 

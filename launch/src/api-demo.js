@@ -10,30 +10,34 @@ const api = {
   },
   register: async () => ({ id: "demo", key: "demo", bill: "demo" }),
   update: async () => ({}),
-  slip: async ({ day, time }) => ({ day, time }),
+  slip: async () => ({}),
   // The preview has no payment page to open, so it goes on as if the client had paid, with sample bills.
   kept: (more) => {
-    const all = { deposit: true, ...JSON.parse(store.getItem("sample") ?? "{}"), ...more };
-    store.setItem("sample", JSON.stringify(all));
+    const all = { deposit: true, ...JSON.parse(later.getItem("sample") ?? "{}"), ...more };
+    later.setItem("sample", JSON.stringify(all));
     return all;
   },
-  async pay({ day, time }, plan) {
+  async pay(_, plan) {
     const deposit = plan === "deposit";
-    api.kept({ deposit, rest: false, day, time });
-    const due = Date.parse(`${day}T${time}:00+07:00`) - 24 * 3600e3;
-    return { state: "paid", receipt: deposit ? "bill-sample-deposit.html" : "bill-sample.html", paid: deposit ? 500000 : 1590000, owed: deposit ? 1090000 : 0, due: deposit ? due : null, day, time };
+    api.kept({ deposit, rest: false, day: null, time: null });
+    return { state: "paid", receipt: deposit ? "bill-sample-deposit.html" : "bill-sample.html", paid: deposit ? 500000 : 1590000, owed: deposit ? 1090000 : 0, due: null, day: null, time: null };
   },
   payment: (ticket) => api.pay(ticket, ticket.plan),
   async bill() {
     const { deposit, rest, ...at } = api.kept();
-    const { day, time } = at.day ? at : { day: (await api.times()).days[2].day, time: "10:00" };
+    // The sample bill has a date, unless someone has just tried paying without choosing one.
+    const { day, time } = at.day !== undefined ? at : { day: (await api.times()).days[2].day, time: "10:00" };
     const payments = deposit ? [{ amount: 500000, receipt: "bill-sample-deposit.html" }, ...(rest ? [{ amount: 1090000, receipt: "bill-sample-balance.html" }] : [])] : [{ amount: 1590000, receipt: "bill-sample.html" }];
     const owed = deposit && !rest ? 1090000 : 0;
-    return { status: "confirmed", day, time, total: 1590000, owed, due: owed ? Date.parse(`${day}T${time}:00+07:00`) - 24 * 3600e3 : null, payments, refunds: [] };
+    return { status: day ? "confirmed" : "paid", day, time, total: 1590000, owed, due: owed && day ? Date.parse(`${day}T${time}:00+07:00`) - 24 * 3600e3 : null, payments, refunds: [] };
   },
   async payRest() {
     api.kept({ rest: true });
     return { state: "paid" };
   },
-  book: async (_, day, time) => ({ day, time }),
+  async book(_, day, time) {
+    api.kept({ day, time });
+    const { owed, due } = await api.bill();
+    return { day, time, owed, due };
+  },
 };

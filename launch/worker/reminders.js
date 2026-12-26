@@ -1,6 +1,6 @@
 // Emails that go to clients by themselves, every morning at 09:00 in Bangkok.
 import site from "../site.json";
-import { balance, soon } from "../src/mails.js";
+import { balance, choose, soon } from "../src/mails.js";
 import { linkTo, log } from "./bookings.js";
 import { byStripe, newest, withChanges } from "./live.js";
 import { moneyOf } from "./stripe.js";
@@ -32,10 +32,18 @@ export async function remind(env, now = Date.now()) {
       console.error(JSON.stringify({ message: "reminder not sent", id: row.id, kind, error: error.code ?? String(error) }));
     }
   };
+  const mailTo = (row) => ({ ...row, line: contact.line, place: site.session.place, link: site.url.replace(/\/$/, "") + linkTo(row), owed: 0 });
+  // Once only, and not to someone who paid within the last hour and may still be choosing.
+  const { results: undated } = await env.DB.prepare(
+    "SELECT * FROM bookings WHERE status='paid' AND day IS NULL AND payment IS NOT NULL AND email<>'' AND nudged IS NULL AND id IN (SELECT booking FROM payments WHERE created_at < ?)",
+  )
+    .bind(new Date(now - 3600e3).toISOString())
+    .all();
+  for (const row of undated) await send(row, "choose", choose(mailTo(row)), env.DB.prepare("UPDATE bookings SET nudged='choose' WHERE id=?").bind(row.id));
   for (const row of results) {
     const money = await moneyOf(env, row);
     const owes = byStripe && on.balance && (row.payment || row.by_hand) ? reminder(money, row, now) : 0;
-    const mail = { ...row, line: contact.line, place: site.session.place, link: site.url.replace(/\/$/, "") + linkTo(row), owed: 0 };
+    const mail = mailTo(row);
     const time = `${row.day} ${row.time}`;
     if (on.soon && row.day === bangkokDay(now, 1) && row.nudged !== time) {
       await send(row, "soon", soon(owes ? { ...mail, owed: money.owed, due: money.due } : mail), env.DB.prepare("UPDATE bookings SET nudged=?, reminded=MAX(reminded, ?) WHERE id=?").bind(time, owes, row.id));

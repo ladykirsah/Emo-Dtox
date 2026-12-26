@@ -5,8 +5,8 @@ export const startsAt = ({ day, time }) => Date.parse(`${day}T${time}:00+07:00`)
 // When the rest of the price has to be paid, for someone who paid a deposit.
 export const dueAt = (row, hours) => (row.day ? startsAt(row) - hours * HOUR : null);
 
-// A deposit is offered only while there is still time to pay the rest. The amount is the one they were offered when they registered.
-export const depositFor = (row, hours, now) => (row.deposit && dueAt(row, hours) > now && row.deposit < row.total ? row.deposit : null);
+// A deposit is offered until a date so near is chosen that the rest would be due already. The amount is the one they were offered when they registered.
+export const depositFor = (row, hours, now) => (row.deposit && (!row.day || dueAt(row, hours) > now) && row.deposit < row.total ? row.deposit : null);
 
 const gone = ["failed", "canceled"];
 export const pendingRefund = (refunds) => refunds.some(({ state }) => !gone.includes(state) && state !== "succeeded");

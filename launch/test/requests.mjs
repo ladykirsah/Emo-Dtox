@@ -92,7 +92,39 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
   await shows("footer with cookie settings", "#cookiesAgain");
   await shows("footer with privacy policy and terms", "footer .legal a");
 
-  await shows("LINE OA note beside the times", "#f3", "LINE OA");
+  // Register, then pay, then book the date.
+  say((await p.locator("#steps li").allInnerTexts()).join() === (th ? "ลงทะเบียน,ชำระเงิน,เลือกวันนัด" : "Register,Pay,Book date"), "the order is register, pay, book date");
+  await shows("the form comes first", "#f1 #first");
+  await shows("message box asks what they want to tell Gaew first", 'label[for="message"]', th ? "รู้สึกอยากเล่าอะไรให้แก้วฟังก่อนเราเจอกันไหมคะ" : "");
+  const register = async (q) => {
+    for (const [id, value] of [["first", "มะลิ"], ["last", "ตัวอย่าง"], ["phone", "0812345678"], ["email", "mali@example.com"]]) await q.fill("#" + id, value);
+    await q.check("#consent");
+    await q.click("#f1 .btn");
+    await q.waitForSelector("#f2:not([hidden])");
+  };
+  await register(p);
+  await shows("payment comes after the details, with a deposit choice", "#planDeposit");
+  await shows("it says the date is chosen right after paying", "#f2 .then");
+  const clear = () => p.evaluate(() => { const at = [...document.querySelectorAll("#f2 .pay p, #f2 .then, #f2 .draft")].map((e) => e.getBoundingClientRect()); return at.every((a, i) => !i || a.top >= at[i - 1].bottom - 1); });
+  say(await clear(), "no text runs over other text at the payment step");
+  await p.click("#planDeposit");
+  await p.click("#f2 .btn");
+  await p.waitForSelector("#days label");
+  await shows("after paying, the date is chosen", "#f3 h3");
+  await shows("it says the deposit has arrived", "#pickSay", th ? "ได้รับมัดจำแล้ว" : "deposit");
+  await shows("anyone unsure or needing another day is sent to LINE", ".other", "LINE OA");
+
+  // Closing the page after paying loses nothing.
+  const later = await p.context().newPage();
+  await later.goto(at(page));
+  await later.waitForSelector("#days label");
+  say(await later.locator("#f3").isVisible(), "someone who paid and closed the page comes back to choosing the date");
+  await later.goto(at(page.replace("index", "bill")) + "#demo.demo");
+  await later.click("#billBook");
+  await later.waitForSelector("#days label");
+  say((await later.locator("#f3").isVisible()) && !later.url().includes("demo.demo"), "their private link leads there too, and the key leaves the address");
+  await later.close();
+
   // The next 30 days, nine at a time, and LINE for every other day.
   say((await p.locator("#days label").count()) === 9 && !(await p.locator("#daysBack").isVisible()), "nine days to choose from at first");
   let pages = 1;
@@ -102,61 +134,56 @@ for (const [lang, page, width, height] of [["th", "index.html", 1360, 730], ["th
   }
   await p.locator("#days label").last().click();
   say(pages === 3, "clients can book up to 30 days ahead", `${pages} pages`);
-  await p.click("#times label:nth-child(1)");
-  const farDay = await p.locator("#timesOf").innerText();
-  await p.click("#pickGo");
-  say((await p.locator("#f1 .chosen b").innerText()).startsWith(farDay), "the last day can be booked", farDay);
-  await p.click('#f1 [data-back="0"]');
-  await p.waitForTimeout(200);
-  say(await p.locator("#days input:checked").count(), "going back still shows the day that was chosen");
-  await shows("anyone who needs another day is sent to LINE", ".other", "LINE OA");
   say(!(await p.locator("#month, #f5, #other").count()), "no month calendar and no request form");
-  const swap = (what) => p.evaluate(what);
-  for (const [times, what] of [[() => { window.kept = api.times; api.times = async () => ({ days: [] }); }, "with nothing free, LINE is still there"], [() => { api.times = async () => { throw new Error("offline"); }; }, "when the times cannot be read, the page says so"]]) {
-    await swap(times);
-    await p.evaluate(() => document.querySelector('#f1 [data-back="0"]').click());
-    await p.waitForTimeout(200);
-    say(await p.evaluate(() => document.getElementById("pick-e").textContent && document.querySelector(".other").checkVisibility()), what);
-  }
-  await swap(() => { api.times = window.kept; document.querySelector('#f1 [data-back="0"]').click(); });
+  const again = (what) => p.evaluate(what).then(() => p.waitForTimeout(200));
+  await again(() => { window.kept = { ...api }; api.book = async () => { throw new Error("taken"); }; });
+  await p.click("#times label:nth-child(1)");
+  await p.click("#pickGo");
+  await p.waitForTimeout(300);
+  say(await p.evaluate(() => document.getElementById("pick-e").textContent && !document.getElementById("f3").hidden && document.querySelectorAll("#days label").length), "if someone else takes the time first, they choose another");
+  await again(() => { api.book = window.kept.book; api.times = async () => ({ days: [] }); api.book = async () => { throw new Error("taken"); }; });
+  await p.locator("#days label").first().click();
+  await p.click("#times label:nth-child(1)");
+  await p.click("#pickGo");
+  await p.waitForTimeout(300);
+  say(await p.evaluate(() => document.querySelector(".other").checkVisibility() && !document.getElementById("f3").hidden), "with nothing free, LINE is still there");
+  await again(() => Object.assign(api, window.kept));
+  await p.reload();
   await p.waitForSelector("#days label");
-  while (await p.locator("#daysBack").isVisible()) await p.click("#daysBack");
   await p.click("#days label:nth-child(4)");
   await p.click("#times label:nth-child(1)");
+  const chosen = await p.locator("#timesOf").innerText();
   await p.click("#pickGo");
-  await shows("message box asks what they want to tell Kaew first", 'label[for="message"]', th ? "รู้สึกอยากเล่าอะไรให้แก้วฟังก่อนเราเจอกันไหมคะ" : "");
-  for (const [id, value] of [["first", "มะลิ"], ["last", "ตัวอย่าง"], ["phone", "0812345678"], ["email", "mali@example.com"]]) await p.fill("#" + id, value);
-  await p.check("#consent");
-  await p.click("#f1 .btn");
-  await p.waitForTimeout(500);
-  await shows("payment comes after time and details, with a deposit choice", "#planDeposit");
-  await p.click("#planDeposit");
-  await p.click("#f2 .btn");
-  await p.waitForTimeout(1500);
+  await p.waitForSelector("#f4:not([hidden])");
+  say((await p.locator("#doneTitle").innerText()).startsWith(chosen), "the day that was chosen is the day that is booked", chosen);
   await shows("booking confirmed at the end", "#f4 h3");
   await shows("bill button after paying", "#receipt");
   const [bill] = await Promise.all([p.context().waitForEvent("page"), p.click("#receipt")]);
   await bill.waitForLoadState();
   say((await bill.locator("body").innerText()).includes("5,000"), "the bill opens at once with the amount paid", bill.url());
 
-  // The days never stay blank, whatever the browser allows or remembers from before.
+  // The form always works, whatever the browser allows or remembers from before.
   for (const [before, what] of [
-    [() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get() { throw new Error("refused"); } }); }, "the days show in a browser that refuses storage"],
-    [() => { try { sessionStorage.setItem("booking", JSON.stringify({ step: 3, day: "2026-01-05", time: "10:00" })); } catch {} }, "the days show when an old booking no longer fits"],
+    [() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get() { throw new Error("refused"); } }); }, "booking works in a browser that refuses storage"],
+    [() => { try { if (!sessionStorage.getItem("seen")) sessionStorage.setItem("booking", JSON.stringify({ step: 3, day: "2026-01-05", time: "10:00" })), sessionStorage.setItem("seen", "1"); } catch {} }, "booking works when an old booking no longer fits"],
   ]) {
     const again = await (await browser.newContext({ viewport: { width, height } })).newPage();
     await again.addInitScript(before);
     await again.goto(at(page));
     await again.locator("#panel").scrollIntoViewIfNeeded();
+    await register(again).catch(() => {});
+    await again.click("#f2 .btn", { timeout: 3000 }).catch(() => {});
     await again.waitForTimeout(500);
     say((await again.locator("#days label").count()) === 9 && (await again.locator("#days").isVisible()), what);
     await again.close();
   }
-  const bare = await (await browser.newContext({ viewport: { width, height } })).newPage();
-  await bare.route(/site-\w+\.js/, (route) => route.abort());
-  await bare.goto(at(page));
-  say((await bare.locator("#days").innerText()).trim() && !(await bare.locator("#daysOn").isVisible()), "if the page did not load fully, it says what to do");
-  await bare.close();
+
+  // The coach's own pictures and facts.
+  for (const part of [".hero", ".about", ".who", ".start"]) await shows("the coach's picture in " + part, part + " img");
+  await shows("five session steps", ".process li:nth-child(5)");
+  await shows("all 12 certificates can be opened", ".coach .all summary", "12");
+  say((await p.locator(".coach .all li").count()) === 12, "12 certificates are listed");
+  say(!(await p.locator("body").innerText()).includes("Kaew"), "her English name is spelled Gaew");
 
   if (forCoach) {
     for (const [i, scene] of [[2, ".breath"], [3, ".pond"], [1, ".lanterns"]]) {

@@ -189,7 +189,7 @@ const values = (lang, root) => ({
   reader: `<dialog class="reader" id="reader"><div class="page" tabindex="0" role="group" aria-labelledby="readerText"><img id="readerImage" alt=""></div><p id="readerText" lang="en"></p><div class="bar">${bi("button", "ถัดไป", "Next", 'type="button" class="quiet" id="readerNext"')}${bi("button", "ปิด", "Close", 'type="button" class="btn small" id="readerClose"')}</div></dialog>`,
   story:
     (coach.story ? bi("p", coach.story.th, coach.story.en, 'class="more"') : tbc("p", "ประวัติและประสบการณ์ของโค้ช: รอข้อมูล", "The coach's story and experience: to be added")) +
-    (storyFilm ? `<video class="film" controls playsinline preload="none" src="${root}${storyFilm}" aria-label="${lang === "th" ? "โค้ชแก้วทักทาย" : "A hello from Kaew, in Thai"}"></video>` : ""),
+    (storyFilm ? `<video class="film" controls playsinline preload="none" src="${root}${storyFilm}" aria-label="${lang === "th" ? "โค้ชแก้วทักทาย" : "A hello from Gaew, in Thai"}"></video>` : ""),
   terms:
     row("สถานที่", "Place", session.place, "รอยืนยัน: พบกันที่ไหน หรือทำออนไลน์ได้ไหม", "To be confirmed: where we meet, or whether it can be online") +
     row("เลื่อนหรือยกเลิก", "Changes", session.changes, "รอยืนยัน: เงื่อนไขการเลื่อนนัด", "To be confirmed: rescheduling terms") +
@@ -206,10 +206,10 @@ const values = (lang, root) => ({
   billPage: demo ? "bill.html" : "bill",
   "billNote-th": byStripe ? "หน้านี้เป็นสรุปการจอง บิลตัวจริงจาก Stripe เปิดได้จากปุ่มด้านบน ไม่ใช่ใบกำกับภาษี" : "หน้านี้เป็นสรุปการจอง ไม่ใช่ใบเสร็จรับเงินหรือใบกำกับภาษี",
   "billNote-en": byStripe ? "This is a summary of your booking. The bill itself comes from Stripe and opens with the button above. It is not a tax invoice." : "This is a summary of your booking, not a receipt or tax invoice.",
-  howToBook: byStripe ? bi("dd", "เลือกวันเวลา กรอกข้อมูล แล้วชำระเงิน นัดยืนยันทันที", "Choose a time, fill in your details, then pay. Your session is confirmed at once") : bi("dd", "เลือกวันเวลา กรอกข้อมูล ชำระเงินผ่าน QR แล้วรอการยืนยัน", "Choose a time, fill in your details, pay by QR code, then wait for us to confirm"),
+  howToBook: byStripe ? bi("dd", "ลงทะเบียน ชำระเงิน แล้วเลือกวันนัด นัดยืนยันทันที", "Register, pay, then choose your date. Your session is confirmed at once") : bi("dd", "ลงทะเบียน ชำระเงินผ่าน QR เลือกวันนัด แล้วรอการยืนยัน", "Register, pay by QR code, choose your date, then wait for us to confirm"),
   afterRegister: byStripe
-    ? bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินด้วยพร้อมเพย์หรือบัตร เมื่อจ่ายแล้วนัดของคุณยืนยันทันที และได้รับใบเสร็จทางอีเมล", "We hold the time you chose for 30 minutes while you pay by PromptPay or card. Once you have paid, your session is confirmed at once and a receipt is emailed to you.")
-    : bi("p", "เรากันเวลาที่คุณเลือกไว้ 30 นาทีระหว่างชำระเงินผ่าน QR ส่งสลิปแล้วรอการยืนยันนัดทางโทรศัพท์หรืออีเมล", "We hold the time you chose for 30 minutes while you pay by QR code. Send your slip, then wait for us to confirm by phone or email."),
+    ? bi("p", "ชำระเงินด้วยพร้อมเพย์หรือบัตร แล้วเลือกวันนัดได้ทันที เมื่อเลือกแล้วนัดของคุณยืนยันเลย และได้รับใบเสร็จทางอีเมล", "You pay by PromptPay or card, then choose your date right away. Your session is confirmed as soon as you choose, and a receipt is emailed to you.")
+    : bi("p", "ชำระเงินผ่าน QR ส่งสลิป แล้วเลือกวันนัด จากนั้นรอการยืนยันทางโทรศัพท์หรืออีเมล", "You pay by QR code, send your slip, then choose your date. After that, wait for us to confirm by phone or email."),
   doneNote: demo ? bi("p", "หน้าตัวอย่าง: การจองนี้ยังไม่ถูกบันทึกหรือส่งไปที่ใด", "Preview: this booking was not saved or sent.", 'class="draft"') : "",
   // On a phone the code cannot be scanned from its own screen, so it can be saved and opened in the banking app.
   saveQr: qr ? bi("a", "บันทึกรูป QR", "Save the QR picture", `class="save" href="${root}${qr.plain[0][0]}" download="gentle-aura-qr.png"`) : "",
@@ -348,6 +348,7 @@ if (byStripe) {
 <p id="billSay" role="status">${th("กำลังเปิดบิล")}${en("Opening your bills")}</p>
 <section class="bill" id="billBox" hidden>
   <dl id="billRows"></dl>
+  <a class="btn" id="billBook" data-home="${base}${home[lang]}${index}" hidden>${th("เลือกวันนัด")}${en("Choose your date")}</a>
   <ul class="paid" id="billList"></ul>
   <div class="chosen" id="billRest" hidden><span>${th("ส่วนที่เหลือ")}${en("Still to pay")}</span> <b id="billOwes"></b><small id="billDue"></small><button class="btn" id="billPay" type="button">${th("จ่ายส่วนที่เหลือ")}${en("Pay the rest")}</button></div>
 </section>`,
@@ -359,7 +360,7 @@ if (byStripe) {
         const rows = [
           [th("เลขที่การจอง") + en("Booking no."), "GA-DEMO"],
           [th("ชำระด้วย") + en("Paid with"), th("พร้อมเพย์") + en("PromptPay")],
-          [th(`Gentle Aura ${what[0]}เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง`) + en(`Gentle Aura: ${what[1]}private session with Coach Kaew, about 3 hours`), sum[lang]],
+          [th(`Gentle Aura ${what[0]}เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง`) + en(`Gentle Aura: ${what[1]}private session with Coach Gaew, about 3 hours`), sum[lang]],
           [th("ยอดที่ชำระแล้ว") + en("Amount paid"), sum[lang]],
         ];
         paper(

@@ -120,7 +120,7 @@ dd{margin:0}
 .emotion[data-key=hurt]{--c:#d9808c}
 .emotion strong{color:#f6e3c3;font:400 1.125rem/1.6 var(--serif)}
 .emotion>span:last-child{max-width:11em}
-.bloom{aspect-ratio:1.357;background:none}
+.bloom{aspect-ratio:1;background:none}
 .bloom img{mix-blend-mode:multiply}
 .after{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.75rem 1.75rem;margin-top:2rem}
 .scene ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(.35rem,2vw,1.5rem)}
@@ -131,7 +131,7 @@ dd{margin:0}
 .paper{position:relative;display:grid;place-items:center;aspect-ratio:.82;border-radius:46% 46% 30% 30%/34% 34% 14% 14%;background:radial-gradient(circle at 50% 96%,#fff4cf,#f8dcae 38%,#e9bd90 78%,#c88f73);box-shadow:0 0 2.2rem #f3b96a3d}
 .paper::before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg,#8a4b2c33,#0000 14% 30%,#8a4b2c1c 32%,#0000 34% 66%,#8a4b2c1c 68%,#0000 70% 86%,#8a4b2c33)}
 .paper::after{content:"";position:absolute;bottom:-.45rem;width:62%;height:.45rem;border-radius:0 0 .4rem .4rem;background:var(--gold-deep)}
-.paper .bloom{width:84%}
+.paper .bloom{width:76%}
 .lanterns li:nth-child(even) .lantern{margin-top:-1.6rem;margin-bottom:2.6rem}
 .lanterns [aria-pressed=true] .lantern{transform:translate(var(--x),calc(var(--y)*var(--lift,1))) scale(.52)}
 .lanterns li:nth-child(1){--x:12%;--y:-10.5rem}
@@ -161,7 +161,7 @@ dd{margin:0}
 .breath li:nth-child(5){--a:288deg}
 .breath .emotion>span:last-child{display:none}
 .disc{display:grid;place-items:center;width:4.6rem;height:4.6rem;border:2px solid #0000;border-radius:50%;background:#fbeedd}
-.disc .bloom{width:82%}
+.disc .bloom{width:74%}
 .breath [aria-pressed=true] .disc{border-color:var(--gold);background:#f6dca4;box-shadow:0 0 1.8rem #dab56f88}
 
 .petal{position:absolute;top:50%;left:50%;width:1.1rem;height:.6rem;margin:-.3rem -.55rem;border-radius:80% 0;pointer-events:none}
@@ -246,7 +246,7 @@ dd{margin:0}
 
 /* process */
 .process h2,.how h2,.compare h2,.reviews h2{text-align:center}
-.process ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.5rem;margin-top:2.5rem;counter-reset:s}
+.process ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1.5rem;margin-top:2.5rem;counter-reset:s}
 .process li{position:relative;padding-top:4.9rem;counter-increment:s}
 .process .icon{position:absolute;top:0;left:0;width:2.4rem;height:2.4rem}
 .process li::before{content:"";position:absolute;top:3.8rem;left:0;right:-1.5rem;height:1px;background:var(--line)}
@@ -304,6 +304,9 @@ dd{margin:0}
 .name{margin-top:.5rem;color:var(--gold-deep);font:400 1.25rem/1.6 var(--serif)}
 .ticks small{font-size:.875rem}
 .coach .ticks li::before{border-color:var(--gold-deep)}
+.coach .all{margin-top:.5rem}
+.coach .all li{padding:.35rem 0}
+.coach .all small{display:block;font-size:.875rem}
 .sample{margin-top:.5rem;font-size:.9375rem}
 .coach .wall{row-gap:1.25rem;align-items:start;margin-top:clamp(2.5rem,5vw,4rem)}
 .wall h3{font-size:1.25rem}
@@ -402,6 +405,7 @@ details p{padding-bottom:1.25rem}
 .plain p{margin-top:.5rem;max-width:34rem}
 .sub{margin:-.85rem 0 1.5rem}
 .sub a{white-space:nowrap}
+.sub.then{margin:1rem 0}
 .chosen{margin:0 0 1.5rem;padding:.8rem 1.1rem;border-left:2px solid var(--gold);background:var(--sand);line-height:1.6}
 .chosen b{display:block;color:var(--ink);font:400 1.125rem/1.6 var(--serif)}
 .chosen small{display:block}

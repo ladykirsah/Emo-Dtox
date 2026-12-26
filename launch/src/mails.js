@@ -20,13 +20,19 @@ export const balance = (m) =>
 export function soon(m) {
   const en = m.lang === "en";
   const lines = en
-    ? [`Hello ${m.first},`, `This is a reminder of your Gentle Aura session with Kaew tomorrow, ${dayOf(m.day, "en")} at ${m.time} (Bangkok time). It takes about 3 hours.`]
+    ? [`Hello ${m.first},`, `This is a reminder of your Gentle Aura session with Gaew tomorrow, ${dayOf(m.day, "en")} at ${m.time} (Bangkok time). It takes about 3 hours.`]
     : [`สวัสดีคุณ${m.first}`, `พรุ่งนี้คุณมีนัดเซสชัน Gentle Aura กับโค้ชแก้ว ${dayOf(m.day, "th")} เวลา ${m.time} น. ใช้เวลาประมาณ 3 ชั่วโมง`];
   if (m.place) lines.push((en ? "Place: " : "สถานที่: ") + m.place[en ? "en" : "th"]);
   if (m.owed) lines.push(rest(m));
-  lines.push(m.line ? (en ? `If you need to change anything, message Kaew on LINE: ${m.line}` : `ถ้าต้องการเปลี่ยนอะไร ทักโค้ชแก้วทาง LINE ${m.line}`) : en ? "If you need to change anything, please contact Kaew today." : "ถ้าต้องการเปลี่ยนอะไร ติดต่อโค้ชแก้วภายในวันนี้");
+  lines.push(m.line ? (en ? `If you need to change anything, message Gaew on LINE: ${m.line}` : `ถ้าต้องการเปลี่ยนอะไร ทักโค้ชแก้วทาง LINE ${m.line}`) : en ? "If you need to change anything, please contact Gaew today." : "ถ้าต้องการเปลี่ยนอะไร ติดต่อโค้ชแก้วภายในวันนี้");
   return { subject: en ? "Your Gentle Aura session is tomorrow" : "พรุ่งนี้มีนัดเซสชัน Gentle Aura", text: [...lines, "Gentle Aura"].join("\n\n") };
 }
+
+// Someone who has paid and left without choosing a date. The link opens the page where they choose it.
+export const choose = (m) =>
+  m.lang === "en"
+    ? { subject: "Gentle Aura: choose the date of your session", text: `Hello ${m.first},\n\nThank you, we have your payment. You have not chosen a date yet. Choose one whenever you are ready:\n${m.link}\n\nThis link is yours alone. Please do not pass it on.\n\n${m.line ? `If you are not sure yet, or no date suits you, message Gaew on LINE: ${m.line}` : "If you are not sure yet, or no date suits you, please contact Gaew."}\n\nGentle Aura` }
+    : { subject: "Gentle Aura: เลือกวันนัดของคุณ", text: `สวัสดีคุณ${m.first}\n\nได้รับการชำระเงินแล้ว ขอบคุณค่ะ คุณยังไม่ได้เลือกวันนัด เลือกได้เมื่อพร้อมที่\n${m.link}\n\nลิงก์นี้เป็นของคุณคนเดียว อย่าส่งต่อ\n\n${m.line ? `ถ้ายังไม่แน่ใจ หรือไม่มีวันที่สะดวก ทักโค้ชแก้วทาง LINE ${m.line}` : "ถ้ายังไม่แน่ใจ หรือไม่มีวันที่สะดวก ติดต่อโค้ชแก้วได้เลย"}\n\nGentle Aura` };
 
 // Made-up details, to show what the emails look like.
 export function samples({ price, deposit, place, line, link }) {

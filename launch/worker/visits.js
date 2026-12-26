@@ -2,7 +2,7 @@
 // It never holds a name, an address, anything typed, an emotion that was tapped, or a booking number.
 import { bangkokDay } from "./times.js";
 
-export const STEPS = ["see:start", "step:details", "step:pay", "step:paypage", "booked"]; // in the order people go through them
+export const STEPS = ["see:start", "step:pay", "step:paypage", "step:date", "booked"]; // in the order people go through them
 const SECTIONS = ["about", "release", "process", "who", "outcome", "coach", "reviews", "price", "start", "faq"];
 const MARKS = new Set([...SECTIONS.map((s) => "see:" + s), ...STEPS, "click:register", "click:line", "click:phone", "click:email"]);
 

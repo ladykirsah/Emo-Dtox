@@ -16,7 +16,7 @@ const api = {
     if (!reply.ok) throw new Error(data.error || "server");
     return data;
   },
-  times: (own) => api.call("GET", "times" + (own ? "?booking=" + own.id : ""), undefined, own?.key),
+  times: () => api.call("GET", "times"),
   register: (details) => api.call("POST", "bookings", details),
   update: ({ id, key }, details) => api.call("PUT", "bookings/" + id, details, key),
   slip: ({ id, key }, file) => api.call("PUT", `bookings/${id}/slip`, file, key),
@@ -24,5 +24,5 @@ const api = {
   payment: ({ id, key }) => api.call("GET", `bookings/${id}/pay`, undefined, key),
   bill: (id, bill) => api.call("GET", "bills/" + id, undefined, bill),
   payRest: (id, bill) => api.call("POST", `bills/${id}/pay`, undefined, bill),
-  book: ({ id, key }, day, time) => api.call("POST", `bookings/${id}/time`, { day, time }, key),
+  book: ({ id, key, bill }, day, time) => api.call("POST", `bookings/${id}/time`, { day, time }, key ?? bill),
 };

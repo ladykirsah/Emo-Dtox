@@ -13,13 +13,15 @@ export function plannedTimes({ openDays, times, off = [], slots = [] }, day) {
   return [...set].sort();
 }
 
-// The days and times the coach works, without the ones that are over or that run into a booking on the site.
+// The days and times the coach works, without the ones that are too soon, that run into a booking on the site,
+// or that fall on a day which is already full.
 export function openTimes(rules, now, booked) {
   const days = [];
   for (let i = rules.noticeDays; i <= rules.daysAhead; i++) {
     const day = bangkokDay(now, i);
     const taken = booked.filter((b) => b.day === day);
-    const left = plannedTimes(rules, day).filter((t) => Date.parse(`${day}T${t}:00+07:00`) > now && !taken.some((b) => clash(b.time, t, rules)));
+    if (rules.perDay && taken.length >= rules.perDay) continue;
+    const left = plannedTimes(rules, day).filter((t) => Date.parse(`${day}T${t}:00+07:00`) > now + rules.noticeDays * 864e5 && !taken.some((b) => clash(b.time, t, rules)));
     if (left.length) days.push({ day, times: left });
   }
   return days;

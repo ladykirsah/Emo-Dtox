@@ -89,7 +89,7 @@ export async function paymentPage(env, row, origin, amount, rest = false) {
           price_data: {
             currency: "thb",
             unit_amount: amount,
-            product_data: { name: locale === "en" ? `Gentle Aura: ${what[1]}private session with Coach Kaew, about 3 hours` : `Gentle Aura ${what[0]}เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง` },
+            product_data: { name: locale === "en" ? `Gentle Aura: ${what[1]}private session with Coach Gaew, about 3 hours` : `Gentle Aura ${what[0]}เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง` },
           },
         },
       ],

@@ -1,6 +1,6 @@
 import site from "../site.json";
 import { backOffice, tidy } from "./admin/index.js";
-import { body, claim, details, erase, free, hash, hold, HOLD, json, log, note, offers, Refused, secure, setTime, sync, tellBooked } from "./bookings.js";
+import { body, details, erase, free, hash, json, log, note, offers, Refused, setTime, sync, tellBooked } from "./bookings.js";
 import { connected, dropEvent } from "./calendar.js";
 import { HOURS, isPage, livePage, livePicture, offerNow, offerText } from "./live.js";
 import { remind } from "./reminders.js";
@@ -13,7 +13,7 @@ const SLIP_LIMIT = 8 * 1024 * 1024;
 const REMIND_AT = "0 2 * * *"; // 09:00 in Bangkok, one of the two times in wrangler.jsonc
 
 // A client can only touch the booking whose key their browser was given. The key in a private link shows
-// the bills and takes the rest of the price, and nothing else.
+// the bills, takes the rest of the price and chooses the first date, and nothing else.
 async function own(request, env, id, lock = "key_hash") {
   const row = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first();
   const given = await hash(request.headers.get("X-Booking-Key") ?? "");
@@ -33,11 +33,8 @@ function pictureType(b) {
 
 async function client(request, env, ctx, path) {
   const { method } = request;
-  const { origin, searchParams } = new URL(request.url);
-  if (method === "GET" && path === "/api/times") {
-    const mine = searchParams.get("booking"); // so that a client going back still sees the time held for them
-    return json({ days: await free(env, mine ? await own(request, env, mine) : {}) });
-  }
+  const { origin } = new URL(request.url);
+  if (method === "GET" && path === "/api/times") return json({ days: await free(env) });
 
   const who = request.headers.get("CF-Connecting-IP") ?? "local";
   // Visits have a limit of their own, so that counting never stands in the way of a booking.
@@ -61,14 +58,9 @@ async function client(request, env, ctx, path) {
     const offer = await offerNow(env);
     // The price changed while they were filling in the form. They should see the new one before they go on.
     if (data.offer !== undefined && data.offer !== offerText(offer)) throw new Refused(409, "price");
-    if (!offers(await free(env, d), data.day, data.time)) throw new Refused(409, "taken");
-    await claim(
-      env,
-      { ...d, id },
-      env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, deposit, first, last, phone, email, message, lang, day, time, hold, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(
-        id, await hash(key), bill, offer.price * 100, (offer.deposit?.amount ?? 0) * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", data.day, data.time, Date.now() + HOLD, now, now,
-      ),
-    );
+    await env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, deposit, first, last, phone, email, message, lang, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(id, await hash(key), bill, offer.price * 100, (offer.deposit?.amount ?? 0) * 100, d.first, d.last, d.phone, d.email, d.message, data.lang === "en" ? "en" : "th", now, now)
+      .run();
     log("registered", { id });
     return json({ id, key, bill }, 201);
   }
@@ -104,13 +96,15 @@ async function client(request, env, ctx, path) {
 
   const [, id, part] = path.match(/^\/api\/bookings\/([\w-]{36})(?:\/(slip|pay|time))?$/) ?? [];
   if (!id) throw new Refused(404, "not-found");
-  const row = await own(request, env, id);
+  const row = await own(request, env, id).catch((error) => {
+    if (part === "time") return own(request, env, id, "bill_key"); // someone who comes back with their private link
+    throw error;
+  });
 
   if (method === "PUT" && !part) {
     if (!["started", "paid"].includes(row.status)) throw new Refused(409, "already-booked");
     const data = await body(request);
     const d = details(data);
-    if (row.status === "started") await hold(env, { ...row, ...d }, data.day, data.time);
     await env.DB.prepare("UPDATE bookings SET first=?, last=?, phone=?, email=?, message=? WHERE id=?").bind(d.first, d.last, d.phone, d.email, d.message, id).run();
     return json({ ok: true });
   }
@@ -121,23 +115,13 @@ async function client(request, env, ctx, path) {
     else if (method === "POST") {
       if (row.status === "cancelled") throw new Refused(409, "already-booked");
       const { plan } = await body(request);
-      // Never take money without a time. If the hold has run out, take the same time again or say it is gone,
-      // but first ask Stripe, in case the money is already there.
-      const late = row.status === "started" && !(row.day && row.hold >= Date.now());
-      if (late) answer = await standing(env, row);
-      if (!["paid", "waiting"].includes(answer?.state)) {
-        if (late) await hold(env, row, ...(row.day ? [row.day, row.time] : (row.want?.split(" ") ?? [])));
-        const deposit = plan === "deposit" && depositFor(await env.DB.prepare("SELECT * FROM bookings WHERE id=?").bind(id).first(), HOURS, Date.now());
-        if (plan === "deposit" && !deposit) throw new Refused(409, "no-deposit"); // too close to the session
-        answer = await paymentPage(env, row, origin, deposit || row.total);
-      }
-      // Keep the time a little longer than Stripe keeps the page open.
-      if (answer.closes) await env.DB.prepare("UPDATE bookings SET hold=MAX(COALESCE(hold, 0), ?) WHERE id=? AND status='started'").bind(answer.closes + 2 * 60e3, id).run();
+      const deposit = plan === "deposit" && depositFor(row, HOURS, Date.now());
+      if (plan === "deposit" && !deposit) throw new Refused(409, "no-deposit");
+      answer = row.payment ? { state: "paid" } : await paymentPage(env, row, origin, deposit || row.total);
     } else throw new Refused(405, "method");
     if (answer.state !== "paid") return json({ state: answer.state, url: method === "POST" ? answer.url : undefined });
-    const now = await secure(env, ctx, id, origin);
-    const { payments, owed, due } = await moneyOf(env, now);
-    return json({ state: "paid", receipt: payments[0]?.receipt, paid: payments[0]?.amount, owed, due, day: now.day, time: now.time });
+    const { payments, owed, due } = await moneyOf(env, row);
+    return json({ state: "paid", receipt: payments[0]?.receipt, paid: payments[0]?.amount, owed, due, day: row.day, time: row.time });
   }
 
   if (method === "PUT" && part === "slip" && !byStripe) {
@@ -153,19 +137,19 @@ async function client(request, env, ctx, path) {
     await env.DB.prepare("UPDATE bookings SET slip=?, status='paid' WHERE id=?").bind(name, id).run();
     if (row.slip) await env.SLIPS.delete(row.slip);
     log("slip received", { id });
-    const now = await secure(env, ctx, id, origin);
-    return json({ ok: true, day: now.day, time: now.time });
+    return json({ ok: true });
   }
 
-  // Only for someone whose payment arrived after their time was gone.
+  // The date is chosen once the money or the slip is here.
   if (method === "POST" && part === "time") {
     if (row.status !== "paid") throw new Refused(409, row.status !== "started" ? "already-booked" : byStripe ? "not-paid" : "no-slip");
     const { day, time } = await body(request);
     if (!offers(await free(env, row), day, time)) throw new Refused(409, "taken");
-    await setTime(env, row, day, time);
+    await setTime(env, row, day, time, site.booking.perDay);
     log("time booked", { id });
     ctx.waitUntil(Promise.all([sync(env, id, origin), tellBooked(env, row, day, time, origin)]));
-    return json({ ok: true, day, time });
+    const { owed, due } = await moneyOf(env, { ...row, day, time });
+    return json({ ok: true, day, time, owed, due });
   }
   throw new Refused(405, "method");
 }
@@ -180,8 +164,7 @@ async function fromStripe(request, env, ctx, origin) {
   } catch {
     throw new Refused(400, "signature");
   }
-  const { paid, failed } = await hear(env, event);
-  if (paid) await secure(env, ctx, paid, origin);
+  const { failed } = await hear(env, event);
   if (failed) ctx.waitUntil(note(env, "คืนเงินไม่สำเร็จ", `มีการคืนเงินที่ไม่สำเร็จ เงินกลับเข้าบัญชี Stripe แล้ว ดูได้ที่ ${origin}/admin/`));
   return json({ received: true });
 }

@@ -37,7 +37,7 @@ function graph(site, lang, faq, certificates) {
   const all = [
     { "@type": "WebSite", ...id("website"), url: `${url}/`, name: "Gentle Aura", inLanguage: LANGS },
     { "@type": "WebPage", "@id": here + "#page", url: here, name: w.title, description: price(w.about), inLanguage: lang, isPartOf: id("website"), mainEntity: id("session") },
-    { "@type": "Person", ...id("coach"), name: lang === "th" ? "ธนิตา ปิติวรรณ" : "Thanita Pitiwan", alternateName: lang === "th" ? ["แก้ว", "Thanita Pitiwan"] : ["Kaew", "ธนิตา ปิติวรรณ"], jobTitle: w.job, ...(certificates.length && { hasCredential: certificates.map((c) => ({ "@type": "EducationalOccupationalCredential", name: c.title, recognizedBy: { "@type": "Organization", name: c.by } })) }), ...(social.length && { sameAs: social }) },
+    { "@type": "Person", ...id("coach"), name: lang === "th" ? "ธนิตา ปิติวรรณ" : "Thanita Pitiwan", alternateName: lang === "th" ? ["แก้ว", "Thanita Pitiwan"] : ["Gaew", "ธนิตา ปิติวรรณ"], jobTitle: w.job, ...(certificates.length && { hasCredential: certificates.map((c) => ({ "@type": "EducationalOccupationalCredential", name: c.title, recognizedBy: { "@type": "Organization", name: c.by } })) }), ...(social.length && { sameAs: social }) },
     { "@type": "Service", ...id("session"), name: w.session, serviceType: w.kind, description: w.describes, provider: id("coach"), areaServed: { "@type": "Country", name: "Thailand" }, offers: { "@type": "Offer", price: String(site.price), priceCurrency: "THB", url: here + "#start" } },
     { "@type": "FAQPage", "@id": here + "#faqpage", inLanguage: lang, mainEntity: faq.map((f) => ({ "@type": "Question", name: price(f.q[lang]), acceptedAnswer: { "@type": "Answer", text: price(f.a[lang]) } })) },
   ];
@@ -80,6 +80,7 @@ export function pieces(site, lang, { icons, pictures, away = "/" + home[lang] })
   const social = [contact.facebook, contact.instagram].filter(Boolean).map(web);
 
   const titles = coach.certificates.filter((c) => c.short);
+  const named = coach.certificates.filter((c) => c.title && c.by && c.year);
   const shown = coach.certificates.filter((c) => has(c.picture));
   const reviews = site.reviews.filter(has);
   const reviewsShown = reviews.length > 0 || !site.live;
@@ -92,10 +93,14 @@ export function pieces(site, lang, { icons, pictures, away = "/" + home[lang] })
       ? bi("p", `จ่ายเต็มจำนวน หรือมัดจำ ${money(deposit.amount).th} แล้วจ่ายอีก ${rest.th} ก่อนนัด ${deposit.balanceHoursBefore} ชั่วโมง`, `Pay in full, or a ${money(deposit.amount).en} deposit and the other ${rest.en} at least ${deposit.balanceHoursBefore} hours before`, 'class="split"')
       : "",
     // The short list beside the portrait. One without a picture is marked until the certificate arrives.
-    certificates: `<ul class="ticks">${titles.map((c) => `<li><span lang="en">${esc(c.short)}</span>${has(c.picture) ? "" : " " + bi("small", "(รอใบรับรอง)", "(certificate to come)", 'class="tbc"')}</li>`).join("")}</ul>`,
+    certificates: `<ul class="ticks">${titles.map((c) => `<li><span lang="en">${esc(c.short)}</span>${has(c.picture) ? "" : " " + bi("small", "(รอใบรับรอง)", "(certificate to come)", 'class="tbc"')}</li>`).join("")}</ul>${
+      named.length > titles.length
+        ? `<details class="all">${bi("summary", `ดูใบรับรองทั้งหมด ${named.length} ใบ`, `See all ${named.length} certificates`)}<ul lang="en">${named.map((c) => `<li>${esc(c.title)} <small>${esc(c.by)}, ${esc(c.year)}</small></li>`).join("")}</ul></details>`
+        : ""
+    }`,
     wall: !shown.length
       ? ""
-      : `<div class="wall wrap" id="certificates"><div><h3>${bi("span", "ใบรับรองของโค้ช", "Kaew's certificates")}</h3>${bi("p", "แตะที่ใบเพื่อดูขนาดใหญ่", "Tap one to see it larger.")}<div class="arrows" hidden><button type="button" aria-label="${lang === "th" ? "ใบก่อนหน้า" : "Earlier certificates"}"></button><button type="button" aria-label="${lang === "th" ? "ใบถัดไป" : "More certificates"}"></button></div></div><ul>${shown
+      : `<div class="wall wrap" id="certificates"><div><h3>${bi("span", "ใบรับรองของโค้ช", "Gaew's certificates")}</h3>${bi("p", "แตะที่ใบเพื่อดูขนาดใหญ่", "Tap one to see it larger.")}<div class="arrows" hidden><button type="button" aria-label="${lang === "th" ? "ใบก่อนหน้า" : "Earlier certificates"}"></button><button type="button" aria-label="${lang === "th" ? "ใบถัดไป" : "More certificates"}"></button></div></div><ul>${shown
           .map((c) => `<li><button type="button" class="certificate" aria-haspopup="dialog">${slot(c.picture, { th: `ใบรับรอง ${c.title} จาก ${c.by}`, en: `Certificate: ${c.title}, ${c.by}` })}<span lang="en">${esc(c.title)}</span><small lang="en">${esc(c.by)}, ${esc(c.year)}</small></button></li>`)
           .join("")}</ul></div>`,
     reviewsLink: reviewsShown ? bi("a", "รีวิว", "Reviews", 'href="#reviews"') : "",
@@ -104,8 +109,8 @@ export function pieces(site, lang, { icons, pictures, away = "/" + home[lang] })
       ? ""
       : `<section class="reviews wrap" id="reviews" data-see="reviews"><h2>${bi("span", "ข้อความจากลูกค้า", "Messages from clients")}</h2>` +
         (reviews.length
-          ? bi("p", "ข้อความที่ส่งถึงโค้ชแก้วหลังเซสชัน แตะเพื่ออ่านขนาดใหญ่ ความรู้สึกของแต่ละคนไม่เหมือนกัน", "Sent to Kaew after a session, in Thai. Tap one to read it larger. Every person's experience is different.") +
-            `<ul>${reviews.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog">${slot(n, { th: `ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว`, en: `Message from client ${i + 1} to Kaew, in Thai` })}</button></li>`).join("")}</ul></section>`
+          ? bi("p", "ข้อความที่ส่งถึงโค้ชแก้วหลังเซสชัน แตะเพื่ออ่านขนาดใหญ่ ความรู้สึกของแต่ละคนไม่เหมือนกัน", "Sent to Gaew after a session, in Thai. Tap one to read it larger. Every person's experience is different.") +
+            `<ul>${reviews.map((n, i) => `<li><button type="button" class="chat" aria-haspopup="dialog">${slot(n, { th: `ข้อความจากลูกค้าคนที่ ${i + 1} ถึงโค้ชแก้ว`, en: `Message from client ${i + 1} to Gaew, in Thai` })}</button></li>`).join("")}</ul></section>`
           : mark("p", "ข้อความของลูกค้าจะแสดงตรงนี้ เมื่อลูกค้าแต่ละคนอนุญาตแล้ว", "Client messages will appear here once each client has agreed.") + "</section>"),
     contactList: `<ul class="contact">${ways.map(([th, en, value, a, b], i) => (value || !site.live ? `<li>${icons[i]}<div>${bi("strong", th, en)}<span>${value || wait(a, b)}</span></div></li>` : "")).join("")}</ul>`,
     contactFoot: [...ways.map(([, , value, a, b]) => value || (site.live ? "" : wait(a, b))), ...(social.length ? social : [site.live ? "" : wait("รอระบุ Facebook และ Instagram", "Facebook and Instagram to be set")])].filter(Boolean).map((v) => `<p>${v}</p>`).join("\n      "),

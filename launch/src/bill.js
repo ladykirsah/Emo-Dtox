@@ -37,8 +37,8 @@
     const name = (i) => (i ? say("ส่วนที่เหลือ", "Balance") : bill.payments[0].amount < bill.total ? say("มัดจำ", "Deposit") : say("เต็มจำนวน", "Full price"));
     $("billRows").replaceChildren(
       row(say("เลขที่", "Bill no."), "GA-" + id.slice(0, 8).toUpperCase()),
-      row(say("รายการ", "For"), say("เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง", "Private session with Coach Kaew, about 3 hours")),
-      row(say("วันนัด", "Session"), bill.status === "cancelled" ? say("ยกเลิกแล้ว", "Cancelled") : day ? day + say(" เวลา ", " at ") + bill.time : say("ยังไม่ได้เลือกเวลา", "Not chosen yet")),
+      row(say("รายการ", "For"), say("เซสชันส่วนตัวกับโค้ชแก้ว ประมาณ 3 ชั่วโมง", "Private session with Coach Gaew, about 3 hours")),
+      row(say("วันนัด", "Session"), bill.status === "cancelled" ? say("ยกเลิกแล้ว", "Cancelled") : day ? day + say(" เวลา ", " at ") + bill.time : say("ยังไม่ได้เลือก", "Not chosen yet")),
       row(say("ราคา", "Price"), baht(bill.total), "total"),
     );
     $("billList").replaceChildren(
@@ -47,6 +47,9 @@
       ),
       ...bill.refunds.filter(({ state }) => refundWords[state]).map(({ amount, state }) => el("li", {}, el("span", { textContent: `${say(...refundWords[state])} ${baht(amount)}` }))),
     );
+    // Paid, but no date yet: this is where they choose one.
+    $("billBook").hidden = bill.status !== "paid" || !!bill.day;
+    $("billBook").href = $("billBook").dataset.home + "#book=" + id + "." + key;
     $("billRest").hidden = !bill.owed;
     if (bill.owed) {
       $("billOwes").textContent = baht(bill.owed);
@@ -55,7 +58,7 @@
         $("billRest").firstElementChild.textContent = say("ยอดที่ต้องจ่าย", "To pay");
         $("billPay").textContent = say("จ่ายเงิน", "Pay");
       }
-      $("billDue").textContent = !bill.due ? "" : bill.due > Date.now() ? say("จ่ายภายใน", "Pay by ") + clock(bill.due) : say("เลยกำหนดแล้ว จ่ายตอนนี้ได้ หรือติดต่อเรา", "This is overdue. Pay now, or contact us.");
+      $("billDue").textContent = !bill.due ? (bill.day ? "" : say("กำหนดจ่ายนับจากวันนัดที่คุณเลือก", "The due time depends on the date you choose")) : bill.due > Date.now() ? say("จ่ายภายใน", "Pay by ") + clock(bill.due) : say("เลยกำหนดแล้ว จ่ายตอนนี้ได้ หรือติดต่อเรา", "This is overdue. Pay now, or contact us.");
     }
     $("billBox").hidden = false;
     $("billSay").textContent =

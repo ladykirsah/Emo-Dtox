@@ -1,6 +1,6 @@
 // The coach's back office: everything under /admin.
 import site from "../../site.json";
-import { body, claim, details, erase, free, hash, json, linkTo, log, note, offers, Refused, secure, setTime, sync } from "../bookings.js";
+import { body, claim, details, erase, free, hash, json, linkTo, log, note, offers, Refused, setTime, sync } from "../bookings.js";
 import { connected, dropEvent } from "../calendar.js";
 import { byStripe, closePage, freshReceipt, giveBack, moneyOf } from "../stripe.js";
 import { canMail, switches } from "../reminders.js";
@@ -234,8 +234,6 @@ async function add(request, env, me, origin) {
   const now = new Date().toISOString();
   const row = { id: attempt };
   await claim(
-    env,
-    { ...d, id: attempt },
     env.DB.prepare("INSERT INTO bookings (id, key_hash, bill_key, total, first, last, phone, email, lang, day, time, status, by_hand, consent_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'confirmed',1,?,?)").bind(
       attempt, await hash(crypto.randomUUID()), crypto.randomUUID() + crypto.randomUUID(), total, d.first, d.last, d.phone, d.email, data.lang === "en" ? "en" : "th", data.day, data.time, now, now,
     ),
@@ -258,7 +256,6 @@ async function paidByTransfer(request, env, ctx, me, row, origin) {
   if (!Number.isInteger(amount) || amount < 100 || amount > (row.total ?? 0) - paid) throw new Refused(400, "amount");
   await transfer(env, row, amount, attempt);
   await write(env, me.email, "paid", row.id, String(amount));
-  await secure(env, ctx, row.id, origin); // someone who had only registered now has an appointment
   return json({ ok: true, calendar: true });
 }
 
